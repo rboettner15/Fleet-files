@@ -46,8 +46,12 @@
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Fleet Files uses the camera to photograph a machine, part, or shop document for that unit’s record.</string>
+	<string>Fleet Files uses the camera so you can take photos of equipment and parts for your shop's records.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Fleet Files uses your photo library so you can attach an existing photo of a machine, part, or document to its record.</string>
+	<string>Fleet Files uses your photo library so you can attach photos of equipment and parts to your shop's records.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Fleet Files can keep a photo of equipment or a part in your library when you choose to save it.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>

@@ -175,7 +175,9 @@ async function startDemo(){LS.ff_demo='1';if(!store.name)store.name='Demo User';
 function isNative(){try{const C=window.Capacitor;return !!(C&&typeof C.isNativePlatform==='function'&&C.isNativePlatform());}catch(e){return false;}}
 function apiOrigin(){if(!isNative())return '';return String(window.FF_API_BASE||'https://fleet-files.onrender.com').replace(/\/$/,'');}
 function mediaUrl(p){return apiOrigin()+p;}
-function photoPath(kind,id,updated){return mediaUrl('/api/'+kind+'/'+id+'/photo?t='+encodeURIComponent(store.token||'')+'&v='+encodeURIComponent(updated||''));}
+function photoPath(kind,id,updated){return mediaUrl('/api/'+kind+'/'+id+'/photo?v='+encodeURIComponent(updated||''));}
+function isPolicyUrl(href){try{const u=new URL(href,location.origin);const p=u.pathname.replace(/\/$/,'')||'/';return p==='/privacy'||p==='/privacy.html'||p==='/privacy-policy';}catch(e){return false;}}
+const DEV_EMAIL='rboettner15@gmail.com';
 function nativePlugin(name){try{const C=window.Capacitor;if(!isNative()||!C||!C.Plugins)return null;return C.Plugins[name]||null;}catch(e){return null;}}
 function cacheGet(path){try{const v=LS['ff_cache:'+path];return v?JSON.parse(v):null;}catch(e){return null;}}
 function cacheSet(path,j){try{const s=JSON.stringify(j);if(s.length>150000)return;LS['ff_cache:'+path]=s;}catch(e){}}
@@ -230,14 +232,14 @@ async function bootNative(){
   try{if(Bar){await Bar.setStyle({style:'LIGHT'});if(Bar.setOverlaysWebView)await Bar.setOverlaysWebView({overlay:true});}}catch(e){}
   const Spl=nativePlugin('SplashScreen');
   try{if(Spl)await Spl.hide();}catch(e){}
-  document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[href]');if(!a)return;const href=a.getAttribute('href')||'';if(!/^https?:/i.test(href)&&!/^\/api\/docs\//.test(href))return;e.preventDefault();openExternal(a.href);},true);
+  document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[href]');if(!a)return;const href=a.getAttribute('href')||'';if(!/^https?:/i.test(href)&&!isPolicyUrl(href)&&!/^\/api\/docs\//.test(href))return;e.preventDefault();openExternal(isPolicyUrl(href)?new URL(href,location.origin).href:a.href);},true);
 }
 async function api(path,opt={}){
   if(isDemo())return demoApi(path,opt);
   const method=opt.method||'GET';
   const h={'Content-Type':'application/json','x-session':store.token||''};
   let r=null;
-  try{r=await fetch(apiOrigin()+'/api'+path,{method,headers:h,body:opt.body?JSON.stringify(opt.body):undefined});}catch(e){r=null;}
+  try{r=await fetch(apiOrigin()+'/api'+path,{method,headers:h,credentials:'include',body:opt.body?JSON.stringify(opt.body):undefined});}catch(e){r=null;}
   if(!r){
     if(method==='GET'){const c=cacheGet(path);if(c){$('#offline').hidden=false;return c;}}
     throw new Error('No connection.');
@@ -261,10 +263,12 @@ window.addEventListener('hashchange',route);
 function login(){
   header('Fleet Files');document.body.classList.add('login-bg');$('#menu').hidden=true;
   app.innerHTML=`<div class="login"><div class="login-wm">FLEET<span class="wm-y">FILES</span></div><div class="login-tag">Shop equipment · Service · Parts</div>
-  <p class="mini">Sign in with your name and PIN. Ask the shop admin if you don’t have one. This phone will remember you.</p>
+  <p class="mini">${isNative()?'Each shop has its own records. Sign in with your shop code, or create a new shop. Try Demo never uses the company database.':'Sign in with your name and PIN. Ask the shop admin if you don’t have one. This phone will remember you.'}</p>
+  ${isNative()?'<label for="shop">Shop code</label><input id="shop" value="'+esc(LS.ff_shop||'')+'" autocapitalize="off" autocomplete="off">':''}
   <label for="n">Your name</label><input id="n" value="${esc(store.name)}" autocomplete="username" autocapitalize="words">
   <label for="c">PIN</label><input id="c" type="password" inputmode="numeric" autocomplete="current-password">
   <div class="err" id="e"></div>  <button class="btn primary block" id="go" style="margin-top:6px">Open Fleet Files</button>
+  ${isNative()?'<button class="btn block" id="newshop" style="margin-top:12px">Create a new shop</button>':''}
   <button class="btn block demo-btn" id="demo" style="margin-top:12px">▶ Try Demo</button><div class="mini" style="margin-top:6px">Demo uses example data only and saves nothing to the company database. App Review can use Try Demo with no account.</div>
   <button class="btn block" id="sup" style="margin-top:12px">Support</button>
   <p class="mini privacy-note" style="margin-top:18px">Fleet Files saves your name, your shop’s records, photos and files to run the app. No ads. No tracking. ${PRIVACY_LINK()}</p></div>`;
@@ -272,11 +276,21 @@ function login(){
   $('#sup').onclick=()=>supportSheet();
   const go=async()=>{const c=$('#c').value.trim(),n=$('#n').value.trim();
     if(!c||!n)return $('#e').textContent='Please fill in both boxes.';
-    const r=await fetch(apiOrigin()+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n,pin:c})}).catch(()=>null);
+    const body={name:n,pin:c};
+    if(isNative()){body.shop=($('#shop')&&$('#shop').value||'').trim();if(!body.shop)return $('#e').textContent='Enter your shop code, or create a new shop.';}
+    const r=await fetch(apiOrigin()+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'include',body:JSON.stringify(body)}).catch(()=>null);
     const j=r?await r.json().catch(()=>({})):{};
     if(!r||!r.ok)return $('#e').textContent=r?(j.error||'Name or PIN is not right.'):'No connection.';
-    store.token=j.token;store.name=j.user.name;ME={user:j.user,perms:j.perms};LS.ff_me=JSON.stringify(ME);LS.removeItem('ff_code');$('#menu').hidden=false;route();};
+    store.token=j.token;store.name=j.user.name;if(j.shop&&j.shop.code)LS.ff_shop=j.shop.code;ME={user:j.user,perms:j.perms,shop:j.shop};LS.ff_me=JSON.stringify(ME);LS.removeItem('ff_code');$('#menu').hidden=false;route();};
   $('#go').onclick=go;$('#c').onkeydown=e=>{if(e.key==='Enter')go();};
+  if($('#newshop'))$('#newshop').onclick=()=>{modal(`<h2>Create a shop</h2><p class="mini">This shop’s records stay separate from every other shop.</p><label for="snm">Shop name</label><input id="snm" maxlength="80"><label for="yn">Your name</label><input id="yn" maxlength="80"><label for="yp">PIN (4–8 digits)</label><input id="yp" type="password" inputmode="numeric" maxlength="8"><div class="err" id="er"></div><div class="row" style="margin-top:12px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Create shop</button></div>`);
+    $('#x').onclick=close;
+    $('#s').onclick=async()=>{const shopName=$('#snm').value.trim(),name=$('#yn').value.trim(),pin=$('#yp').value.trim();
+      if(!shopName||!name||!pin)return $('#er').textContent='Fill in every box.';
+      const r=await fetch(apiOrigin()+'/api/shops',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'include',body:JSON.stringify({shopName,name,pin})}).catch(()=>null);
+      const j=r?await r.json().catch(()=>({})):{};
+      if(!r||!r.ok)return $('#er').textContent=r?(j.error||'Could not create the shop'):'No connection.';
+      store.token=j.token;store.name=j.user.name;if(j.shop&&j.shop.code)LS.ff_shop=j.shop.code;ME={user:j.user,perms:j.perms,shop:j.shop};LS.ff_me=JSON.stringify(ME);close();$('#menu').hidden=false;toast('Shop code '+((j.shop&&j.shop.code)||''));route();};};
 }
 
 let routeMe=0;
@@ -416,6 +430,7 @@ function settings(){
   const install=isNative()?'':`<p class="mini" style="margin-top:16px">On the website: iPhone Safari → Share → Add to Home Screen. Android Chrome → menu → Install app.</p>`;
   modal(`<h2>Settings</h2><div class="item"><div class="mini">Signed in as</div><b>${esc(isDemo()?'Demo User':(ME&&ME.user.name)||store.name)}</b> <span class="badge ${isAdmin()?'b-owner':'b-td'}">${isAdmin()?'Admin':'Member'}</span></div>
    ${isAdmin()?'<button class="btn primary block" id="ppl" style="margin-top:12px">People & Permissions</button>':''}
+   ${(ME&&ME.shop&&ME.shop.code)?'<p class="mini" style="margin-top:10px">Shop code <b>'+esc(ME.shop.code)+'</b></p>':''}
    <button class="btn block" id="sup" style="margin-top:10px">Support</button>
    <button class="btn block" id="lo" style="margin-top:10px">Sign Out</button>
    <button class="btn block" id="pv" style="margin-top:10px">🔒 Privacy &amp; Data</button>
@@ -450,16 +465,18 @@ function deleteAccount(){
 async function supportSheet(){
   let email=null,requests=[];
   if(isDemo()){try{const c=await api('/config');email=c.support_email;}catch(e){}if(isAdmin()){try{requests=(await api('/support')).requests||[];}catch(e){}}}
-  else{try{const r=await fetch(apiOrigin()+'/api/config');const j=await r.json();email=j.support_email;}catch(e){}if(store.token&&isAdmin()){try{requests=(await api('/support')).requests||[];}catch(e){}}}
-  const mail=email?'<a class="btn primary block" id="mail" href="mailto:'+esc(email)+'">Email '+esc(email)+'</a>':'';
+  else{try{const r=await fetch(apiOrigin()+'/api/config',{credentials:'include'});const j=await r.json();email=j.support_email;}catch(e){}if(store.token&&isAdmin()){try{requests=(await api('/support')).requests||[];}catch(e){}}}
+  if(!email)email=DEV_EMAIL;
+  const mail='<p class="mini">Developer: <a id="mail" href="mailto:'+esc(email)+'">'+esc(email)+'</a></p><a class="btn primary block" id="mailbtn" href="mailto:'+esc(email)+'">Email '+esc(email)+'</a>';
   const inbox=isAdmin()&&requests.length?'<div class="sec-h" style="margin-top:18px">Messages</div>'+requests.map(r=>'<div class="item"><div class="meta"><b>'+esc(r.name||'Someone')+'</b><span>'+fmtTime(r.created_at)+'</span></div><div class="mini">'+esc(r.contact||'')+'</div><div class="body">'+esc(r.message)+'</div><button class="linkbtn" data-sid="'+r.id+'">Remove</button></div>').join(''):'';
   modal('<h2>Support</h2><p class="mini">Questions about a sign-in, a machine, or the app. '+(email?'Email the developer, or send a message an admin reads in this screen.':'An admin reads messages sent here. A forgotten PIN is reset by an admin.')+'</p>'+mail+'<label for="sn">Your name</label><input id="sn" maxlength="80" value="'+esc(store.name||'')+'"><label for="sc">Email or phone</label><input id="sc" maxlength="120"><label for="sm">Message</label><textarea id="sm" maxlength="2000"></textarea><div class="err" id="er"></div><button class="btn primary block" id="send" style="margin-top:12px">Send</button>'+inbox+'<button class="btn block" id="x" style="margin-top:10px">Close</button>');
   $('#x').onclick=close;
-  if($('#mail'))$('#mail').onclick=ev=>{if(!isNative())return;ev.preventDefault();location.href='mailto:'+email;};
+  const mailGo=ev=>{if(!isNative())return;ev.preventDefault();location.href='mailto:'+email;};
+  if($('#mail'))$('#mail').onclick=mailGo;if($('#mailbtn'))$('#mailbtn').onclick=mailGo;
   $('#send').onclick=async()=>{const message=$('#sm').value.trim(),name=$('#sn').value.trim(),contact=$('#sc').value.trim();
     if(message.length<2)return $('#er').textContent='Enter a message';
     try{if(isDemo())await api('/support',{method:'POST',body:{name,contact,message}});
-      else{const r=await fetch(apiOrigin()+'/api/support',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,contact,message})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Could not send');}
+      else{const r=await fetch(apiOrigin()+'/api/support',{method:'POST',headers:{'Content-Type':'application/json','x-session':store.token||''},credentials:'include',body:JSON.stringify({name,contact,message})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Could not send');}
       toast('Sent');supportSheet();}catch(x){$('#er').textContent=x.message;}};
   $('#modal').querySelectorAll('[data-sid]').forEach(b=>b.onclick=async()=>{try{await api('/support/'+b.dataset.sid,{method:'DELETE'});supportSheet();}catch(x){toast(x.message);}});
 }
@@ -546,7 +563,7 @@ function partForm(e,p){
 // ---------- Procedures: inspection checklists + manuals ----------
 const fmtSize=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
 const docIcon=d=>/pdf/.test(d.mime||'')?'📕':/^image\//.test(d.mime||'')?'🖼':'📄';
-const docUrl=d=>d.data?d.data:mediaUrl(`/api/docs/${d.id}/file?t=${encodeURIComponent(store.token||'')}`);
+const docUrl=d=>d.data?d.data:mediaUrl('/api/docs/'+d.id+'/file');
 function adminConfirm(title,text,btn,fn){
   modal(`<h2>${title}</h2><p>${text}</p>
    <div class="err" id="er"></div><div class="row" style="margin-top:12px"><button class="btn" id="x">Cancel</button><button class="btn danger" id="y">${btn}</button></div>`);
@@ -661,7 +678,7 @@ function docSheet(e,d){
    <button class="btn block" id="x" style="margin-top:10px">Close</button>
    <button class="btn danger block" data-perm="records_delete" id="del" style="margin-top:22px">🗑 Delete</button>`);
   $('#x').onclick=close;
-  $('#op').onclick=()=>openExternal(docUrl(d));
+  $('#op').onclick=async()=>{if(d.data){openExternal(d.data);return;}try{const r=await fetch(docUrl(d),{headers:{'x-session':store.token||''},credentials:'include'});if(!r.ok)throw new Error('Could not open the file');const u=URL.createObjectURL(await r.blob());window.open(u,'_blank','noopener');}catch(x){toast(x.message||'Could not open the file');}};
   $('#rn').onclick=()=>{modal(`<h2>Rename</h2><label for="dt">Title</label><input id="dt" value="${esc(d.title)}"><div class="row" style="margin-top:16px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save</button></div>`);
     $('#x').onclick=()=>docSheet(e,d);
     $('#s').onclick=async()=>{const title=$('#dt').value.trim();if(!title)return toast('Enter a title');try{await api('/docs/'+d.id,{method:'PUT',body:{title}});toast('Renamed');backToProc(e);}catch(x){toast(x.message);}};};
@@ -1044,6 +1061,7 @@ function privacySheet(){
 }
 async function credits(){const c=window.FF_CREDITS||await fetch('/photos/credits.json').then(r=>r.json()).catch(()=>({}));
   modal(`<h2>Photo Credits</h2><p class="mini">Photos from Wikimedia Commons, used under their licenses (unmodified except resizing/cropping).</p>${Object.entries(c).map(([k,v])=>`<div class="item"><b style="text-transform:capitalize">${esc(k.replace('-',' '))}</b><div class="mini">${esc(v.author)} · ${esc(v.license)}</div><a href="${esc(v.page)}" target="_blank" rel="noopener" style="color:var(--yellow);word-break:break-all;font-size:14px">${esc(v.page)}</a></div>`).join('')}<button class="btn block" id="x">Close</button>`);$('#x').onclick=close;}
+new MutationObserver(()=>document.querySelectorAll('img').forEach(img=>{const src=img.getAttribute('src')||'';if(img.dataset.authdone||src.indexOf('/api/')<0||src.indexOf('/photo')<0)return;img.dataset.authdone='1';fetch(src,{headers:{'x-session':store.token||''},credentials:'include'}).then(r=>r.ok?r.blob():null).then(b=>{if(b)img.src=URL.createObjectURL(b);}).catch(()=>{});})).observe(document.body,{childList:true,subtree:true});
 try{if('serviceWorker' in navigator&&location.protocol!=='file:'&&!window.FF_STANDALONE&&!isNative())navigator.serviceWorker.register('/sw.js').catch(function(){});}catch(e){}
 bootNative();
 route();

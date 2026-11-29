@@ -4,8 +4,7 @@
   "webDir": "public",
   "backgroundColor": "#16191d",
   "server": {
-    "androidScheme": "https",
-    "allowNavigation": ["fleet-files.onrender.com"]
+    "androidScheme": "https"
   },
   "ios": {
     "contentInset": "automatic",

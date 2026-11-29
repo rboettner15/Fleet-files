@@ -5,7 +5,6 @@ const path = require('path');
 const initSqlJs = require('sql.js');
 
 const PORT = process.env.PORT || 8080;
-const ACCESS_CODE = process.env.FLEET_ACCESS_CODE || 'fleet2026';
 // FLEET_ADMIN_CODE is no longer used (v11): deletes are allowed by the signed-in person's role.
 const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.join(__dirname, 'data'), 'fleet.db');
 
@@ -103,10 +102,16 @@ const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.jo
   const hasCol = (t, c) => all(`PRAGMA table_info(${t})`).some(r => r.name === c);
   if (!hasCol('lists', 'role')) db.exec('ALTER TABLE lists ADD COLUMN role TEXT');
   if (!hasCol('loose_parts', 'stock')) db.exec('ALTER TABLE loose_parts ADD COLUMN stock TEXT');
-  const listVals = k => all('SELECT value FROM lists WHERE kind=? ORDER BY pos, id', [k]).map(r => r.value);
-  const findVal = (k, v) => get('SELECT * FROM lists WHERE kind=? AND value=? COLLATE NOCASE', [k, v]);
-  const addVal = (k, v) => { v = String(v || '').trim(); if (!v || findVal(k, v)) return false;
-    db.run('INSERT INTO lists(kind,value,pos,created_at) VALUES(?,?,?,?)', [k, v, (get('SELECT MAX(pos) m FROM lists WHERE kind=?', [k]).m ?? -1) + 1, now()]); return true; };
+  const listVals = (k, shop) => hasCol('lists', 'shop_id')
+    ? all('SELECT value FROM lists WHERE kind=? AND shop_id=? ORDER BY pos, id', [k, shop]).map(r => r.value)
+    : all('SELECT value FROM lists WHERE kind=? ORDER BY pos, id', [k]).map(r => r.value);
+  const findVal = (k, v, shop) => hasCol('lists', 'shop_id')
+    ? get('SELECT * FROM lists WHERE kind=? AND shop_id=? AND value=? COLLATE NOCASE', [k, shop, v])
+    : get('SELECT * FROM lists WHERE kind=? AND value=? COLLATE NOCASE', [k, v]);
+  const addVal = (k, v, shop) => { v = String(v || '').trim(); if (!v || findVal(k, v, shop)) return false;
+    if (hasCol('lists', 'shop_id')) db.run('INSERT INTO lists(kind,value,pos,shop_id,created_at) VALUES(?,?,?,?,?)', [k, v, (get('SELECT MAX(pos) m FROM lists WHERE kind=? AND shop_id=?', [k, shop]).m ?? -1) + 1, shop, now()]);
+    else db.run('INSERT INTO lists(kind,value,pos,created_at) VALUES(?,?,?,?)', [k, v, (get('SELECT MAX(pos) m FROM lists WHERE kind=?', [k]).m ?? -1) + 1, now()]);
+    return true; };
   if (!fs.existsSync(DB_FILE + '.lists-seeded')) {
     for (const k of ['type', 'category']) { const L = LISTS[k];
       for (const v of L.seed) addVal(k, v);
@@ -141,38 +146,57 @@ const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.jo
     CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at TEXT, last_seen TEXT);
     CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE IF NOT EXISTS support_requests(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, contact TEXT, message TEXT NOT NULL, created_at TEXT);`);
-  // Owner PIN: FLEET_OWNER_PIN, else falls back to the old shared access code so the owner is never locked out after deploy.
-  const OWNER_PIN = String(process.env.FLEET_OWNER_PIN || ACCESS_CODE);
+  db.exec(`CREATE TABLE IF NOT EXISTS shops(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, code TEXT NOT NULL UNIQUE, created_at TEXT);`);
+  const SHOP_TABLES = ['users', 'equipment', 'notes', 'service_records', 'parts_v2', 'loose_parts', 'lists', 'todos', 'priority_items', 'checklists', 'inspections', 'documents', 'support_requests'];
+  for (const t of SHOP_TABLES) if (!hasCol(t, 'shop_id')) db.exec(`ALTER TABLE ${t} ADD COLUMN shop_id INTEGER`);
+  if (!get('SELECT id FROM shops WHERE id=1')) {
+    const code = crypto.randomBytes(9).toString('base64url');
+    db.run("INSERT INTO shops(id,name,code,created_at) VALUES(1,'Shop',?,?)", [code, now()]);
+  }
+  for (const t of SHOP_TABLES) db.run(`UPDATE ${t} SET shop_id=1 WHERE shop_id IS NULL`);
+  save();
+  const OWNER_PIN = String(process.env.FLEET_OWNER_PIN || process.env.FLEET_ACCESS_CODE || '').trim();
   const PERMS = { eq_add: 'Add equipment', eq_delete: 'Delete equipment', parts_add: 'Add parts (shop + machine)', parts_delete: 'Delete parts (shop + machine)',
     todo_add: 'Add to-dos', todo_delete: 'Delete to-dos', pri_add: 'Add priority items', pri_delete: 'Delete priority items', records_add: 'Add notes, service records, checklists, inspections & manuals',
     records_delete: 'Delete notes, service records, checklists, inspections & manuals', lists_edit: 'Edit chip lists (types, categories, status…)' };
   const MEMBER_DEFAULTS = { eq_add: false, eq_delete: false, parts_add: true, parts_delete: true, todo_add: false, todo_delete: false, pri_add: false, pri_delete: false, records_add: true, records_delete: false, lists_edit: false };
-  const memberPerms = () => { let s = {}; try { s = JSON.parse((get("SELECT value FROM settings WHERE key='member_perms'") || {}).value || '{}'); } catch (e) {}
+  const memberPerms = shop => { let s = {}; const key = 'member_perms:' + shop;
+    try { s = JSON.parse((get('SELECT value FROM settings WHERE key=?', [key]) || (shop === 1 ? get("SELECT value FROM settings WHERE key='member_perms'") : null) || {}).value || '{}'); } catch (e) {}
     return Object.fromEntries(Object.keys(PERMS).map(k => [k, typeof s[k] === 'boolean' ? s[k] : MEMBER_DEFAULTS[k]])); };
-  const permsFor = u => u.role === 'admin' ? Object.fromEntries(Object.keys(PERMS).map(k => [k, true])) : memberPerms();
+  const permsFor = u => u.role === 'admin' ? Object.fromEntries(Object.keys(PERMS).map(k => [k, true])) : memberPerms(u.shop_id);
+  const sid = req => req.user.shop_id;
   const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
   const hashPin = (pin, salt) => crypto.scryptSync(String(pin), salt, 32).toString('hex');
   const same = (a, b) => { const x = Buffer.from(sha(a)), y = Buffer.from(sha(b)); return crypto.timingSafeEqual(x, y); };
   const pinOk = p => /^\d{4,8}$/.test(String(p || ''));
   const pub = u => ({ id: u.id, name: u.name, role: u.role, is_owner: !!u.is_owner, created_at: u.created_at });
-  const admins = () => get("SELECT COUNT(*) c FROM users WHERE role='admin'").c;
+  const shopPub = shop => shop ? { name: shop.name, code: shop.code } : null;
+  const admins = shop => get("SELECT COUNT(*) c FROM users WHERE role='admin' AND shop_id=?", [shop]).c;
   const fails = new Map(); // simple brute-force guard: 8 wrong tries per IP+name per 15 min
   const tooMany = ip => { const f = fails.get(ip); return f && f.n >= 8 && Date.now() - f.t < 15 * 60e3; };
   const fail = ip => { const f = fails.get(ip); fails.set(ip, f && Date.now() - f.t < 15 * 60e3 ? { n: f.n + 1, t: f.t } : { n: 1, t: Date.now() }); };
   const newSession = u => { const tok = crypto.randomBytes(32).toString('hex'); db.run('INSERT INTO sessions(token_hash,user_id,created_at,last_seen) VALUES(?,?,?,?)', [sha(tok), u.id, now(), now()]); save(); return tok; };
 
-  const supportEmail = () => { const e = String(process.env.FLEET_SUPPORT_EMAIL || '').trim(); return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : ''; };
+  const supportEmail = () => { const e = String(process.env.FLEET_SUPPORT_EMAIL || DEFAULT_SUPPORT_EMAIL).trim(); return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : DEFAULT_SUPPORT_EMAIL; };
   const supportHits = new Map();
   const supportLimited = ip => { const t = Date.now(), arr = (supportHits.get(ip) || []).filter(x => t - x < 60 * 60e3); if (arr.length >= 8) { supportHits.set(ip, arr); return true; } arr.push(t); supportHits.set(ip, arr); return false; };
   const clip = (v, n) => String(v || '').trim().slice(0, n);
   const htmlEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const anonymizePerson = name => { const n = String(name || '').trim(); if (!n) return;
+  const anonymizePerson = (name, shop) => { const n = String(name || '').trim(); if (!n) return;
     for (const [table, col] of [['notes', 'author'], ['service_records', 'performed_by'], ['todos', 'author'], ['priority_items', 'author'], ['inspections', 'performed_by'], ['documents', 'uploaded_by']])
-      db.run(`UPDATE ${table} SET ${col}=? WHERE ${col}=? COLLATE NOCASE`, ['Removed user', n]);
-    db.run('DELETE FROM support_requests WHERE name=? COLLATE NOCASE', [n]); };
+      db.run(`UPDATE ${table} SET ${col}=? WHERE ${col}=? COLLATE NOCASE AND shop_id=?`, ['Removed user', n, shop]);
+    db.run('DELETE FROM support_requests WHERE name=? COLLATE NOCASE AND shop_id=?', [n, shop]); };
+  const seedShopLists = shop => { for (const k of Object.keys(LISTS)) { const L = LISTS[k]; for (const v of L.seed) { addVal(k, v, shop); if (L.roles) db.run('UPDATE lists SET role=? WHERE kind=? AND shop_id=? AND value=? AND role IS NULL', [L.roles[v], k, shop, v]); } } save(); };
+  const sessionCookie = (req, token) => { const https = !!(req.secure || req.get('x-forwarded-proto') === 'https');
+    const parts = ['ff_session=' + encodeURIComponent(token || ''), 'HttpOnly', 'Path=/', 'Max-Age=' + (token ? 60 * 60 * 24 * 30 : 0), 'SameSite=' + (https ? 'None' : 'Lax')];
+    if (https) parts.push('Secure'); return parts.join('; '); };
+  const tokenFrom = req => { const h = req.get('x-session'); if (h) return String(h);
+    const m = (req.get('cookie') || '').match(/(?:^|;\s*)ff_session=([^;]+)/); return m ? decodeURIComponent(m[1]) : ''; };
+  const DEFAULT_SUPPORT_EMAIL = 'rboettner15@gmail.com';
 
   const app = express();
   app.set('trust proxy', 1); // Render sits behind one proxy: real phone IP for the wrong-PIN limit
+  app.use((req, res, next) => { if (req.secure || req.get('x-forwarded-proto') === 'https') res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains'); next(); });
   app.use(express.json({ limit: '8mb' }));
   // Native iOS shell (Capacitor) calls this API from another origin. The website stays same-origin and is unchanged.
   const CAP_ORIGINS = new Set(['capacitor://localhost', 'ionic://localhost', 'http://localhost', 'https://localhost']);
@@ -200,301 +224,336 @@ const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.jo
     const message = clip(req.body && req.body.message, 2000);
     if (message.length < 2) return res.status(400).json({ error: 'Enter a message' });
     const name = clip(req.body && req.body.name, 80) || null, contact = clip(req.body && req.body.contact, 120) || null;
-    const id = run('INSERT INTO support_requests(name,contact,message,created_at) VALUES(?,?,?,?)', [name, contact, message, now()]);
+    const tok = tokenFrom(req), sess = tok && get('SELECT user_id FROM sessions WHERE token_hash=?', [sha(tok)]);
+    const who = sess && get('SELECT shop_id FROM users WHERE id=?', [sess.user_id]);
+    const id = run('INSERT INTO support_requests(name,contact,message,shop_id,created_at) VALUES(?,?,?,?,?)', [name, contact, message, who ? who.shop_id : null, now()]);
     res.status(201).json({ id });
   });
   app.get('/support', (req, res) => {
     const email = supportEmail();
-    const mail = email ? `<a class="btn primary block" href="mailto:${htmlEsc(email)}">Email ${htmlEsc(email)}</a>` : '';
-    res.type('html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Fleet Files Support</title><link rel="stylesheet" href="/style.css"></head><body><main class="login" style="text-align:left;padding-top:48px"><h1>Support</h1><p>Questions about a sign-in, a machine record, or this app. An admin reads messages sent here.</p>${mail}<form id="f"><label for="name">Your name</label><input id="name" maxlength="80" autocomplete="name"><label for="contact">Email or phone</label><input id="contact" maxlength="120" autocomplete="email"><label for="message">Message</label><textarea id="message" maxlength="2000" required></textarea><button class="btn primary block" type="submit" style="margin-top:12px">Send</button><p class="err" id="e"></p><p class="mini" id="ok" hidden>Sent. The shop admin can read it in Fleet Files → Settings → Support.</p></form><p style="margin-top:18px"><a href="/">Back to Fleet Files</a></p></main><script>document.getElementById('f').onsubmit=async function(ev){ev.preventDefault();const e=document.getElementById('e'),ok=document.getElementById('ok');e.textContent='';const message=document.getElementById('message').value.trim();if(message.length<2){e.textContent='Enter a message';return;}const r=await fetch('/api/support',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:document.getElementById('name').value,contact:document.getElementById('contact').value,message})}).catch(()=>null);const j=r?await r.json().catch(()=>({})):{};if(!r||!r.ok){e.textContent=(j&&j.error)||'Could not send. Check your connection.';return;}document.getElementById('f').querySelector('button').disabled=true;ok.hidden=false;};</script></body></html>`);
+    const mail = `<p>Developer: <a href="mailto:${htmlEsc(email)}">${htmlEsc(email)}</a></p><a class="btn primary block" href="mailto:${htmlEsc(email)}">Email ${htmlEsc(email)}</a>`;
+    res.type('html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Fleet Files Support</title><link rel="stylesheet" href="/style.css"></head><body><main class="login" style="text-align:left;padding-top:48px"><h1>Support</h1><p>Questions about the app, a sign-in, or a machine record. Email the developer, or send a message an admin reads in the app.</p>${mail}<form id="f"><label for="name">Your name</label><input id="name" maxlength="80" autocomplete="name"><label for="contact">Email or phone</label><input id="contact" maxlength="120" autocomplete="email"><label for="message">Message</label><textarea id="message" maxlength="2000" required></textarea><button class="btn primary block" type="submit" style="margin-top:12px">Send</button><p class="err" id="e"></p><p class="mini" id="ok" hidden>Sent. The shop admin can read it in Fleet Files → Settings → Support.</p></form><p style="margin-top:18px"><a href="/">Back to Fleet Files</a></p></main><script>document.getElementById('f').onsubmit=async function(ev){ev.preventDefault();const e=document.getElementById('e'),ok=document.getElementById('ok');e.textContent='';const message=document.getElementById('message').value.trim();if(message.length<2){e.textContent='Enter a message';return;}const r=await fetch('/api/support',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:document.getElementById('name').value,contact:document.getElementById('contact').value,message})}).catch(()=>null);const j=r?await r.json().catch(()=>({})):{};if(!r||!r.ok){e.textContent=(j&&j.error)||'Could not send. Check your connection.';return;}document.getElementById('f').querySelector('button').disabled=true;ok.hidden=false;};</script></body></html>`);
   });
 
-  // sign in: name + PIN -> session token kept on the phone (sent as x-session, or ?t= for photo/file links)
-  app.post('/api/login', (req, res) => {
-    const name = String(req.body.name || '').trim(), ip = req.ip + '|' + name.toLowerCase(), pin = String(req.body.pin || '').trim();
+  const issueSession = (req, res, u) => { const token = newSession(u); const shop = get('SELECT * FROM shops WHERE id=?', [u.shop_id]);
+    res.set('Set-Cookie', sessionCookie(req, token)); res.json({ token, user: pub(u), perms: permsFor(u), shop: shopPub(shop) }); };
+  const loginShop = (req, res) => {
+    const name = String(req.body.name || '').trim(), pin = String(req.body.pin || '').trim(), shopCode = String(req.body.shop || '').trim();
+    const ip = req.ip + '|' + shopCode.toLowerCase() + '|' + name.toLowerCase();
     if (tooMany(ip)) return res.status(429).json({ error: 'Too many wrong tries. Wait 15 minutes.' });
     if (!name || !pin) return res.status(400).json({ error: 'Enter your name and PIN' });
+    const shop = shopCode ? get('SELECT * FROM shops WHERE code=?', [shopCode]) : get('SELECT * FROM shops WHERE id=1');
+    if (!shop) { fail(ip); return res.status(401).json({ error: 'Name or PIN is not right' }); }
     let u = null;
-    if (same(pin, OWNER_PIN)) { u = get('SELECT * FROM users WHERE is_owner=1');
-      if (!u) { const id = run("INSERT INTO users(name,role,is_owner,created_at,updated_at) VALUES(?,'admin',1,?,?)", [name, now(), now()]); u = get('SELECT * FROM users WHERE id=?', [id]); } }
-    else { const c = get('SELECT * FROM users WHERE name=? COLLATE NOCASE AND is_owner=0', [name]); if (c && c.pin_hash && same(hashPin(pin, c.pin_salt), c.pin_hash)) u = c; }
+    if (shop.id === 1 && OWNER_PIN && same(pin, OWNER_PIN)) { u = get('SELECT * FROM users WHERE is_owner=1 AND shop_id=1');
+      if (!u) { const id = run("INSERT INTO users(name,role,is_owner,shop_id,created_at,updated_at) VALUES(?,'admin',1,1,?,?)", [name, now(), now()]); u = get('SELECT * FROM users WHERE id=?', [id]); } }
+    else { const c = get('SELECT * FROM users WHERE name=? COLLATE NOCASE AND shop_id=? AND is_owner=0', [name, shop.id]) || get('SELECT * FROM users WHERE name=? COLLATE NOCASE AND shop_id=? AND is_owner=1 AND pin_hash IS NOT NULL', [name, shop.id]);
+      if (c && c.pin_hash && same(hashPin(pin, c.pin_salt), c.pin_hash)) u = c; }
     if (!u) { fail(ip); return res.status(401).json({ error: 'Name or PIN is not right' }); }
-    fails.delete(ip); res.json({ token: newSession(u), user: pub(u), perms: permsFor(u) });
+    fails.delete(ip); issueSession(req, res, u);
+  };
+  app.post('/api/login', loginShop);
+  app.post('/api/shops', (req, res) => {
+    const shopName = clip(req.body && req.body.shopName, 80), name = clip(req.body && req.body.name, 80), pin = String((req.body && req.body.pin) || '').trim();
+    const ip = req.ip + '|new|' + name.toLowerCase();
+    if (supportLimited(ip)) return res.status(429).json({ error: 'Too many tries. Wait an hour.' });
+    if (!shopName) return res.status(400).json({ error: 'Enter a shop name' });
+    if (!name) return res.status(400).json({ error: 'Enter your name' });
+    if (!pinOk(pin)) return res.status(400).json({ error: 'PIN must be 4–8 digits' });
+    const code = crypto.randomBytes(9).toString('base64url');
+    const shopId = run('INSERT INTO shops(name,code,created_at) VALUES(?,?,?)', [shopName, code, now()]);
+    seedShopLists(shopId);
+    const salt = crypto.randomBytes(16).toString('hex');
+    const id = run('INSERT INTO users(name,pin_salt,pin_hash,role,is_owner,shop_id,created_at,updated_at) VALUES(?,?,?,?,1,?,?,?)', [name, salt, hashPin(pin, salt), 'admin', shopId, now(), now()]);
+    issueSession(req, res, get('SELECT * FROM users WHERE id=?', [id]));
   });
-  const auth = (req, res, next) => { const t = req.get('x-session') || req.query.t;
+  const auth = (req, res, next) => { const t = tokenFrom(req);
     const s = t && get('SELECT * FROM sessions WHERE token_hash=?', [sha(t)]); const u = s && get('SELECT * FROM users WHERE id=?', [s.user_id]);
-    if (!u) return res.status(401).json({ error: 'Please sign in' });
+    if (!u || !u.shop_id) return res.status(401).json({ error: 'Please sign in' });
     req.user = u; req.perms = permsFor(u); req.tokenHash = s.token_hash; next(); };
   const need = p => (req, res, next) => req.perms[p] ? next() : res.status(403).json({ error: 'You don’t have permission to do that. Ask an admin.' });
   const adminOnly = (req, res, next) => req.user.role === 'admin' ? next() : res.status(403).json({ error: 'Admins only' });
   const api = express.Router(); api.use(auth);
 
   api.get('/check', (req, res) => res.json({ ok: true }));
-  api.get('/me', (req, res) => res.json({ user: pub(req.user), perms: req.perms, labels: PERMS }));
-  api.post('/logout', (req, res) => { db.run('DELETE FROM sessions WHERE token_hash=?', [req.tokenHash]); save(); res.json({ ok: true }); });
+  api.get('/me', (req, res) => res.json({ user: pub(req.user), perms: req.perms, labels: PERMS, shop: shopPub(get('SELECT * FROM shops WHERE id=?', [sid(req)])) }));
+  api.post('/logout', (req, res) => { db.run('DELETE FROM sessions WHERE token_hash=?', [req.tokenHash]); save(); res.set('Set-Cookie', sessionCookie(req, '')); res.json({ ok: true }); });
   // Guideline 5.1.1(v): the signed-in person can delete their own account. Shop equipment stays. Their name is removed from records they wrote.
   api.post('/me/delete', (req, res) => {
     const pin = String((req.body && req.body.pin) || '').trim();
     const u = req.user;
-    const ok = u.is_owner ? same(pin, OWNER_PIN) : !!(u.pin_hash && u.pin_salt && same(hashPin(pin, u.pin_salt), u.pin_hash));
-    if (!pin || !ok) return res.status(401).json({ error: 'PIN is not right' });
-    anonymizePerson(u.name);
+    const ownerEnv = u.is_owner && u.shop_id === 1 && OWNER_PIN && same(pin, OWNER_PIN);
+    const hashed = !!(u.pin_hash && u.pin_salt && same(hashPin(pin, u.pin_salt), u.pin_hash));
+    if (!pin || !(ownerEnv || hashed)) return res.status(401).json({ error: 'PIN is not right' });
+    anonymizePerson(u.name, u.shop_id);
     db.run('DELETE FROM sessions WHERE user_id=?', [u.id]);
     db.run('DELETE FROM users WHERE id=?', [u.id]);
     save();
+    res.set('Set-Cookie', sessionCookie(req, ''));
     res.json({ ok: true });
   });
-  api.get('/support', adminOnly, (req, res) => res.json({ requests: all('SELECT * FROM support_requests ORDER BY id DESC LIMIT 100') }));
-  api.delete('/support/:id', adminOnly, (req, res) => { db.run('DELETE FROM support_requests WHERE id=?', [+req.params.id]); save(); res.json({ ok: true }); });
+  api.get('/support', adminOnly, (req, res) => res.json({ requests: all(sid(req) === 1
+    ? 'SELECT * FROM support_requests WHERE shop_id=1 OR shop_id IS NULL ORDER BY id DESC LIMIT 100'
+    : 'SELECT * FROM support_requests WHERE shop_id=? ORDER BY id DESC LIMIT 100', sid(req) === 1 ? [] : [sid(req)]) }));
+  api.delete('/support/:id', adminOnly, (req, res) => { db.run('DELETE FROM support_requests WHERE id=? AND (shop_id=? OR (shop_id IS NULL AND ?=1))', [+req.params.id, sid(req), sid(req)]); save(); res.json({ ok: true }); });
   // People (admins only)
-  api.get('/people', adminOnly, (req, res) => res.json({ people: all('SELECT * FROM users ORDER BY is_owner DESC, name COLLATE NOCASE').map(pub), member_perms: memberPerms(), labels: PERMS }));
+  api.get('/people', adminOnly, (req, res) => res.json({ people: all('SELECT * FROM users WHERE shop_id=? ORDER BY is_owner DESC, name COLLATE NOCASE', [sid(req)]).map(pub), member_perms: memberPerms(sid(req)), labels: PERMS }));
   api.post('/people', adminOnly, (req, res) => { const name = String(req.body.name || '').trim(), pin = String(req.body.pin || '').trim(), role = req.body.role === 'admin' ? 'admin' : 'member';
     if (!name) return res.status(400).json({ error: 'Enter a name' }); if (!pinOk(pin)) return res.status(400).json({ error: 'PIN must be 4–8 digits' });
-    if (get('SELECT id FROM users WHERE name=? COLLATE NOCASE', [name])) return res.status(400).json({ error: 'Someone already has that name' });
+    if (get('SELECT id FROM users WHERE name=? COLLATE NOCASE AND shop_id=?', [name, sid(req)])) return res.status(400).json({ error: 'Someone already has that name' });
     const salt = crypto.randomBytes(16).toString('hex');
-    res.status(201).json({ id: run('INSERT INTO users(name,pin_salt,pin_hash,role,created_at,updated_at) VALUES(?,?,?,?,?,?)', [name, salt, hashPin(pin, salt), role, now(), now()]) }); });
-  api.put('/people/:id', adminOnly, (req, res) => { const u = get('SELECT * FROM users WHERE id=?', [+req.params.id]); if (!u) return res.status(404).json({ error: 'Not found' });
+    res.status(201).json({ id: run('INSERT INTO users(name,pin_salt,pin_hash,role,shop_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?)', [name, salt, hashPin(pin, salt), role, sid(req), now(), now()]) }); });
+  api.put('/people/:id', adminOnly, (req, res) => { const u = get('SELECT * FROM users WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]); if (!u) return res.status(404).json({ error: 'Not found' });
     const b = req.body;
     if (b.role && b.role !== u.role) { if (u.is_owner) return res.status(400).json({ error: 'The owner is always an admin' });
-      if (u.role === 'admin' && admins() <= 1) return res.status(400).json({ error: 'You need at least one admin' });
-      run('UPDATE users SET role=?,updated_at=? WHERE id=?', [b.role === 'admin' ? 'admin' : 'member', now(), u.id]); }
-    if (b.pin !== undefined) { if (u.is_owner) return res.status(400).json({ error: 'The owner PIN is set on the server (FLEET_OWNER_PIN)' });
+      if (u.role === 'admin' && admins(sid(req)) <= 1) return res.status(400).json({ error: 'You need at least one admin' });
+      run('UPDATE users SET role=?,updated_at=? WHERE id=? AND shop_id=?', [b.role === 'admin' ? 'admin' : 'member', now(), u.id, sid(req)]); }
+    if (b.pin !== undefined) { if (u.is_owner && u.shop_id === 1 && !u.pin_hash) return res.status(400).json({ error: 'The owner PIN is set on the server (FLEET_OWNER_PIN)' });
       if (!pinOk(b.pin)) return res.status(400).json({ error: 'PIN must be 4–8 digits' });
-      const salt = crypto.randomBytes(16).toString('hex'); db.run('DELETE FROM sessions WHERE user_id=?', [u.id]); run('UPDATE users SET pin_salt=?,pin_hash=?,updated_at=? WHERE id=?', [salt, hashPin(b.pin, salt), now(), u.id]); }
-    if (b.name && String(b.name).trim() !== u.name) { const n = String(b.name).trim(); if (get('SELECT id FROM users WHERE name=? COLLATE NOCASE AND id<>?', [n, u.id])) return res.status(400).json({ error: 'Someone already has that name' });
-      run('UPDATE users SET name=?,updated_at=? WHERE id=?', [n, now(), u.id]); }
+      const salt = crypto.randomBytes(16).toString('hex'); db.run('DELETE FROM sessions WHERE user_id=?', [u.id]); run('UPDATE users SET pin_salt=?,pin_hash=?,updated_at=? WHERE id=? AND shop_id=?', [salt, hashPin(b.pin, salt), now(), u.id, sid(req)]); }
+    if (b.name && String(b.name).trim() !== u.name) { const n = String(b.name).trim(); if (get('SELECT id FROM users WHERE name=? COLLATE NOCASE AND id<>? AND shop_id=?', [n, u.id, sid(req)])) return res.status(400).json({ error: 'Someone already has that name' });
+      run('UPDATE users SET name=?,updated_at=? WHERE id=? AND shop_id=?', [n, now(), u.id, sid(req)]); }
     res.json({ ok: true }); });
-  api.delete('/people/:id', adminOnly, (req, res) => { const u = get('SELECT * FROM users WHERE id=?', [+req.params.id]); if (!u) return res.status(404).json({ error: 'Not found' });
+  api.delete('/people/:id', adminOnly, (req, res) => { const u = get('SELECT * FROM users WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]); if (!u) return res.status(404).json({ error: 'Not found' });
     if (u.is_owner) return res.status(400).json({ error: 'The owner can’t be removed' });
-    if (u.role === 'admin' && admins() <= 1) return res.status(400).json({ error: 'You need at least one admin' });
-    db.run('DELETE FROM sessions WHERE user_id=?', [u.id]); run('DELETE FROM users WHERE id=?', [u.id]); res.json({ ok: true }); });
-  api.put('/permissions', adminOnly, (req, res) => { const cur = memberPerms(); for (const k of Object.keys(PERMS)) if (typeof req.body[k] === 'boolean') cur[k] = req.body[k];
-    db.run("INSERT INTO settings(key,value) VALUES('member_perms',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [JSON.stringify(cur)]); save(); res.json({ member_perms: cur }); });
+    if (u.role === 'admin' && admins(sid(req)) <= 1) return res.status(400).json({ error: 'You need at least one admin' });
+    db.run('DELETE FROM sessions WHERE user_id=?', [u.id]); run('DELETE FROM users WHERE id=? AND shop_id=?', [u.id, sid(req)]); res.json({ ok: true }); });
+  api.put('/permissions', adminOnly, (req, res) => { const cur = memberPerms(sid(req)); for (const k of Object.keys(PERMS)) if (typeof req.body[k] === 'boolean') cur[k] = req.body[k];
+    const key = 'member_perms:' + sid(req);
+    db.run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', [key, JSON.stringify(cur)]); save(); res.json({ member_perms: cur }); });
   const LIST = `SELECT e.id,e.name,e.unit,e.type,e.make,e.model,e.year,e.vin,e.meter,e.meter_unit,e.status,e.location,e.is_example,e.updated_at,
     (e.photo IS NOT NULL AND e.photo<>'') has_photo, (SELECT MAX(date) FROM service_records s WHERE s.equipment_id=e.id) last_service,
     (SELECT COUNT(*) FROM notes n WHERE n.equipment_id=e.id) note_count, (SELECT COUNT(*) FROM parts_v2 p WHERE p.equipment_id=e.id AND p.qty IS NOT NULL AND p.reorder_level IS NOT NULL AND p.qty<=p.reorder_level) low_parts FROM equipment e`;
-  api.get('/equipment', (req, res) => res.json(all(LIST + ' ORDER BY e.is_example, e.name COLLATE NOCASE')));
+  const eqIn = (req, id) => get('SELECT id FROM equipment WHERE id=? AND shop_id=?', [+id, sid(req)]);
+  api.get('/equipment', (req, res) => res.json(all(LIST + ' WHERE e.shop_id=? ORDER BY e.is_example, e.name COLLATE NOCASE', [sid(req)])));
   api.get('/equipment/:id', (req, res) => {
-    const e = get('SELECT e.*, (SELECT MAX(date) FROM service_records s WHERE s.equipment_id=e.id) last_service FROM equipment e WHERE id=?', [+req.params.id]);
+    const e = get('SELECT e.*, (SELECT MAX(date) FROM service_records s WHERE s.equipment_id=e.id AND s.shop_id=e.shop_id) last_service FROM equipment e WHERE e.id=? AND e.shop_id=?', [+req.params.id, sid(req)]);
     e ? res.json(e) : res.status(404).json({ error: 'Not found' });
   });
   const F = ['name', 'unit', 'type', 'make', 'model', 'year', 'vin', 'meter', 'meter_unit', 'status', 'location', 'photo'];
   const vals = b => F.map(f => b[f] === '' || b[f] === undefined ? null : b[f]);
   api.get('/equipment/:id/photo', (req, res) => {
-    const r = get('SELECT photo FROM equipment WHERE id=?', [+req.params.id]);
+    const r = get('SELECT photo FROM equipment WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]);
     const m = r && r.photo && /^data:(image\/[a-z+]+);base64,(.*)$/.exec(r.photo);
     if (!m) return res.status(404).end();
     res.set('Content-Type', m[1]).set('Cache-Control', 'private, max-age=60').send(Buffer.from(m[2], 'base64'));
   });
   api.post('/equipment', need('eq_add'), (req, res) => {
     if (!req.body.name) return res.status(400).json({ error: 'Name is required' });
-    addVal('type', req.body.type); addVal('status', req.body.status);
-    const id = run(`INSERT INTO equipment(${F},created_at,updated_at) VALUES(${F.map(() => '?')},?,?)`, [...vals(req.body), now(), now()]);
+    addVal('type', req.body.type, sid(req)); addVal('status', req.body.status, sid(req));
+    const id = run(`INSERT INTO equipment(${F},shop_id,created_at,updated_at) VALUES(${F.map(() => '?')},?,?,?)`, [...vals(req.body), sid(req), now(), now()]);
     res.status(201).json({ id });
   });
   api.put('/equipment/:id', (req, res) => {
+    if (!eqIn(req, req.params.id)) return res.status(404).json({ error: 'Not found' });
     if (!req.body.name) return res.status(400).json({ error: 'Name is required' });
-    addVal('type', req.body.type); addVal('status', req.body.status);
-    run(`UPDATE equipment SET ${F.map(f => f + '=?')},updated_at=? WHERE id=?`, [...vals(req.body), now(), +req.params.id]);
+    addVal('type', req.body.type, sid(req)); addVal('status', req.body.status, sid(req));
+    run(`UPDATE equipment SET ${F.map(f => f + '=?')},updated_at=? WHERE id=? AND shop_id=?`, [...vals(req.body), now(), +req.params.id, sid(req)]);
     res.json({ ok: true });
   });
   api.delete('/equipment/:id', need('eq_delete'), (req, res) => {
-    const docs = all('SELECT stored_name FROM documents WHERE equipment_id=?', [+req.params.id]);
-    run('DELETE FROM equipment WHERE id=?', [+req.params.id]);
-    run('UPDATE todos SET equipment_id=NULL WHERE equipment_id=?', [+req.params.id]); run('UPDATE priority_items SET equipment_id=NULL WHERE equipment_id=?', [+req.params.id]); // keep the to-dos, just unlink
+    if (!eqIn(req, req.params.id)) return res.status(404).json({ error: 'Not found' });
+    const docs = all('SELECT stored_name FROM documents WHERE equipment_id=? AND shop_id=?', [+req.params.id, sid(req)]);
+    run('DELETE FROM equipment WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]);
+    run('UPDATE todos SET equipment_id=NULL WHERE equipment_id=? AND shop_id=?', [+req.params.id, sid(req)]); run('UPDATE priority_items SET equipment_id=NULL WHERE equipment_id=? AND shop_id=?', [+req.params.id, sid(req)]);
     for (const d of docs) fs.rm(path.join(path.dirname(DB_FILE), 'docs', path.basename(d.stored_name)), { force: true }, () => {});
     res.json({ ok: true });
   });
 
-  api.get('/equipment/:id/notes', (req, res) => res.json(all('SELECT * FROM notes WHERE equipment_id=? ORDER BY created_at DESC, id DESC', [+req.params.id])));
+  api.get('/equipment/:id/notes', (req, res) => { if (!eqIn(req, req.params.id)) return res.status(404).json({ error: 'Not found' }); res.json(all('SELECT * FROM notes WHERE equipment_id=? AND shop_id=? ORDER BY created_at DESC, id DESC', [+req.params.id, sid(req)])); });
   api.post('/equipment/:id/notes', need('records_add'), (req, res) => {
+    if (!eqIn(req, req.params.id)) return res.status(404).json({ error: 'Not found' });
     const author = req.user.name, { body } = req.body;
     if (!author || !body) return res.status(400).json({ error: 'Name and note text required' });
-    res.status(201).json({ id: run('INSERT INTO notes(equipment_id,author,body,created_at) VALUES(?,?,?,?)', [+req.params.id, author, body, now()]) });
+    res.status(201).json({ id: run('INSERT INTO notes(equipment_id,author,body,shop_id,created_at) VALUES(?,?,?,?,?)', [+req.params.id, author, body, sid(req), now()]) });
   });
-  api.delete('/notes/:id', need('records_delete'), (req, res) => { run('DELETE FROM notes WHERE id=?', [+req.params.id]); res.json({ ok: true }); });
+  api.delete('/notes/:id', need('records_delete'), (req, res) => { run('DELETE FROM notes WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]); res.json({ ok: true }); });
 
-  api.get('/equipment/:id/service', (req, res) => res.json(all('SELECT * FROM service_records WHERE equipment_id=? ORDER BY date DESC, id DESC', [+req.params.id])));
+  api.get('/equipment/:id/service', (req, res) => { if (!eqIn(req, req.params.id)) return res.status(404).json({ error: 'Not found' }); res.json(all('SELECT * FROM service_records WHERE equipment_id=? AND shop_id=? ORDER BY date DESC, id DESC', [+req.params.id, sid(req)])); });
   api.post('/equipment/:id/service', need('records_add'), (req, res) => {
+    if (!eqIn(req, req.params.id)) return res.status(404).json({ error: 'Not found' });
     const b = req.body;
     if (!b.date || !b.work_done) return res.status(400).json({ error: 'Date and work done required' });
-    res.status(201).json({ id: run('INSERT INTO service_records(equipment_id,date,meter,work_done,parts_used,cost,performed_by,created_at) VALUES(?,?,?,?,?,?,?,?)',
-      [+req.params.id, b.date, b.meter || null, b.work_done, b.parts_used || null, b.cost || null, b.performed_by || null, now()]) });
+    res.status(201).json({ id: run('INSERT INTO service_records(equipment_id,date,meter,work_done,parts_used,cost,performed_by,shop_id,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+      [+req.params.id, b.date, b.meter || null, b.work_done, b.parts_used || null, b.cost || null, b.performed_by || null, sid(req), now()]) });
   });
-  api.delete('/service/:id', need('records_delete'), (req, res) => { run('DELETE FROM service_records WHERE id=?', [+req.params.id]); res.json({ ok: true }); });
+  api.delete('/service/:id', need('records_delete'), (req, res) => { run('DELETE FROM service_records WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]); res.json({ ok: true }); });
 
   const PF = ['name', 'part_number', 'manufacturer', 'qty', 'reorder_level', 'bin', 'supplier', 'price', 'url', 'notes', 'photo'];
   const pvals = b => PF.map(f => b[f] === '' || b[f] === undefined ? null : b[f]);
   const okUrl = u => !u || /^https?:\/\//i.test(u);
-  api.get('/equipment/:id/parts', (req, res) => res.json(all(`SELECT id,equipment_id,${PF.filter(f => f !== 'photo')},is_example,updated_at,(photo IS NOT NULL AND photo<>'') has_photo FROM parts_v2 WHERE equipment_id=? ORDER BY name COLLATE NOCASE`, [+req.params.id])));
-  // all parts (no photos) with their machine, for the main search
+  api.get('/equipment/:id/parts', (req, res) => { if (!eqIn(req, req.params.id)) return res.status(404).json({ error: 'Not found' }); res.json(all(`SELECT id,equipment_id,${PF.filter(f => f !== 'photo')},is_example,updated_at,(photo IS NOT NULL AND photo<>'') has_photo FROM parts_v2 WHERE equipment_id=? AND shop_id=? ORDER BY name COLLATE NOCASE`, [+req.params.id, sid(req)])); });
   api.get('/parts', (req, res) => res.json(all(`SELECT p.id,p.equipment_id,${PF.filter(f => f !== 'photo').map(f => 'p.' + f)},p.is_example,e.name equipment_name,e.unit equipment_unit
-    FROM parts_v2 p JOIN equipment e ON e.id=p.equipment_id ORDER BY p.name COLLATE NOCASE`)));
-  api.get('/parts/:id', (req, res) => { const p = get('SELECT * FROM parts_v2 WHERE id=?', [+req.params.id]); p ? res.json(p) : res.status(404).json({ error: 'Not found' }); });
+    FROM parts_v2 p JOIN equipment e ON e.id=p.equipment_id WHERE p.shop_id=? ORDER BY p.name COLLATE NOCASE`, [sid(req)])));
+  api.get('/parts/:id', (req, res) => { const p = get('SELECT * FROM parts_v2 WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]); p ? res.json(p) : res.status(404).json({ error: 'Not found' }); });
   api.get('/parts/:id/photo', (req, res) => {
-    const r = get('SELECT photo FROM parts_v2 WHERE id=?', [+req.params.id]);
+    const r = get('SELECT photo FROM parts_v2 WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]);
     const m = r && r.photo && /^data:(image\/[a-z+]+);base64,(.*)$/.exec(r.photo);
     if (!m) return res.status(404).end();
     res.set('Content-Type', m[1]).set('Cache-Control', 'private, max-age=60').send(Buffer.from(m[2], 'base64'));
   });
   api.post('/equipment/:id/parts', need('parts_add'), (req, res) => {
+    if (!eqIn(req, req.params.id)) return res.status(404).json({ error: 'Not found' });
     if (!req.body.name) return res.status(400).json({ error: 'Part name is required' });
     if (!okUrl(req.body.url)) return res.status(400).json({ error: 'Link must start with http:// or https://' });
-    res.status(201).json({ id: run(`INSERT INTO parts_v2(equipment_id,${PF},created_at,updated_at) VALUES(?,${PF.map(() => '?')},?,?)`, [+req.params.id, ...pvals(req.body), now(), now()]) });
+    res.status(201).json({ id: run(`INSERT INTO parts_v2(equipment_id,${PF},shop_id,created_at,updated_at) VALUES(?,${PF.map(() => '?')},?,?,?)`, [+req.params.id, ...pvals(req.body), sid(req), now(), now()]) });
   });
   api.put('/parts/:id', (req, res) => {
+    if (!get('SELECT id FROM parts_v2 WHERE id=? AND shop_id=?', [+req.params.id, sid(req)])) return res.status(404).json({ error: 'Not found' });
     if (!req.body.name) return res.status(400).json({ error: 'Part name is required' });
     if (!okUrl(req.body.url)) return res.status(400).json({ error: 'Link must start with http:// or https://' });
-    run(`UPDATE parts_v2 SET ${PF.map(f => f + '=?')},updated_at=? WHERE id=?`, [...pvals(req.body), now(), +req.params.id]);
+    run(`UPDATE parts_v2 SET ${PF.map(f => f + '=?')},updated_at=? WHERE id=? AND shop_id=?`, [...pvals(req.body), now(), +req.params.id, sid(req)]);
     res.json({ ok: true });
   });
-  api.delete('/parts/:id', need('parts_delete'), (req, res) => { run('DELETE FROM parts_v2 WHERE id=?', [+req.params.id]); res.json({ ok: true }); });
+  api.delete('/parts/:id', need('parts_delete'), (req, res) => { run('DELETE FROM parts_v2 WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]); res.json({ ok: true }); });
   // ---- Editable lists ----
   const kindOk = (req, res, next) => LISTS[req.params.kind] ? next() : res.status(404).json({ error: 'Unknown list' });
-  api.get('/lists', (req, res) => { const roles = {};
-    for (const r of all("SELECT kind,value,role FROM lists WHERE role IS NOT NULL")) (roles[r.kind] = roles[r.kind] || {})[r.value] = r.role;
-    res.json({ type: listVals('type'), category: listVals('category'), status: listVals('status'), stock: listVals('stock'), todo_status: listVals('todo_status'), priority: listVals('priority'), pri_status: listVals('pri_status'), pri_category: listVals('pri_category'), roles }); });
+  api.get('/lists', (req, res) => { const roles = {}, shop = sid(req);
+    for (const r of all('SELECT kind,value,role FROM lists WHERE role IS NOT NULL AND shop_id=?', [shop])) (roles[r.kind] = roles[r.kind] || {})[r.value] = r.role;
+    res.json({ type: listVals('type', shop), category: listVals('category', shop), status: listVals('status', shop), stock: listVals('stock', shop), todo_status: listVals('todo_status', shop), priority: listVals('priority', shop), pri_status: listVals('pri_status', shop), pri_category: listVals('pri_category', shop), roles }); });
   api.get('/lists/:kind/usage', kindOk, (req, res) => { const L = LISTS[req.params.kind];
-    res.json({ count: get(`SELECT COUNT(*) c FROM ${L.table} WHERE ${L.col}=? COLLATE NOCASE`, [String(req.query.value || '')]).c }); });
+    res.json({ count: get(`SELECT COUNT(*) c FROM ${L.table} WHERE ${L.col}=? COLLATE NOCASE AND shop_id=?`, [String(req.query.value || ''), sid(req)]).c }); });
   api.post('/lists/:kind', kindOk, need('lists_edit'), (req, res) => { const v = String(req.body.value || '').trim(); if (!v) return res.status(400).json({ error: 'Enter a name' });
-    if (!addVal(req.params.kind, v)) return res.status(400).json({ error: `“${v}” is already in the list` }); save(); res.status(201).json({ ok: true }); });
-  api.put('/lists/:kind', kindOk, need('lists_edit'), (req, res) => { // rename; updates every record using the old value
-    const k = req.params.kind, L = LISTS[k], from = String(req.body.from || ''), to = String(req.body.to || '').trim();
-    const row = findVal(k, from); if (!row) return res.status(404).json({ error: 'Not found' }); if (!to) return res.status(400).json({ error: 'Enter a name' });
-    const other = findVal(k, to);
-    if (other && other.id !== row.id) db.run('DELETE FROM lists WHERE id=?', [row.id]); else db.run('UPDATE lists SET value=? WHERE id=?', [to, row.id]);
-    db.run(`UPDATE ${L.table} SET ${L.col}=?, updated_at=? WHERE ${L.col}=? COLLATE NOCASE`, [other ? other.value : to, now(), from]);
+    if (!addVal(req.params.kind, v, sid(req))) return res.status(400).json({ error: `“${v}” is already in the list` }); save(); res.status(201).json({ ok: true }); });
+  api.put('/lists/:kind', kindOk, need('lists_edit'), (req, res) => {
+    const k = req.params.kind, L = LISTS[k], from = String(req.body.from || ''), to = String(req.body.to || '').trim(), shop = sid(req);
+    const row = findVal(k, from, shop); if (!row) return res.status(404).json({ error: 'Not found' }); if (!to) return res.status(400).json({ error: 'Enter a name' });
+    const other = findVal(k, to, shop);
+    if (other && other.id !== row.id) db.run('DELETE FROM lists WHERE id=? AND shop_id=?', [row.id, shop]); else db.run('UPDATE lists SET value=? WHERE id=? AND shop_id=?', [to, row.id, shop]);
+    db.run(`UPDATE ${L.table} SET ${L.col}=?, updated_at=? WHERE ${L.col}=? COLLATE NOCASE AND shop_id=?`, [other ? other.value : to, now(), from, shop]);
     save(); res.json({ ok: true, merged: !!(other && other.id !== row.id) }); });
-  api.put('/lists/:kind/order', kindOk, need('lists_edit'), (req, res) => { (Array.isArray(req.body.values) ? req.body.values : []).forEach((v, i) => db.run('UPDATE lists SET pos=? WHERE kind=? AND value=?', [i, req.params.kind, v])); save(); res.json({ ok: true }); });
-  api.delete('/lists/:kind', kindOk, need('lists_edit'), (req, res) => { // records using it are moved to `replace` (or blank)
-    const k = req.params.kind, L = LISTS[k], v = String(req.query.value || '');
-    if (!findVal(k, v)) return res.status(404).json({ error: 'Not found' });
+  api.put('/lists/:kind/order', kindOk, need('lists_edit'), (req, res) => { const shop = sid(req); (Array.isArray(req.body.values) ? req.body.values : []).forEach((v, i) => db.run('UPDATE lists SET pos=? WHERE kind=? AND value=? AND shop_id=?', [i, req.params.kind, v, shop])); save(); res.json({ ok: true }); });
+  api.delete('/lists/:kind', kindOk, need('lists_edit'), (req, res) => {
+    const k = req.params.kind, L = LISTS[k], v = String(req.query.value || ''), shop = sid(req);
+    if (!findVal(k, v, shop)) return res.status(404).json({ error: 'Not found' });
     let rep = String(req.query.replace || '').trim() || null;
-    if (L.required) { const rest = listVals(k).filter(x => x.toLowerCase() !== v.toLowerCase());
+    if (L.required) { const rest = listVals(k, shop).filter(x => x.toLowerCase() !== v.toLowerCase());
       if (!rest.length) return res.status(400).json({ error: 'Keep at least one ' + (k === 'priority' ? 'priority' : k === 'pri_category' ? 'category' : 'status') }); if (!rep) rep = rest[0]; }
     if (rep && rep.toLowerCase() === v.toLowerCase()) return res.status(400).json({ error: 'Pick a different replacement' });
-    db.run('DELETE FROM lists WHERE kind=? AND value=? COLLATE NOCASE', [k, v]);
-    db.run(`UPDATE ${L.table} SET ${L.col}=?, updated_at=? WHERE ${L.col}=? COLLATE NOCASE`, [rep, now(), v]);
-    if (rep) addVal(k, rep); save(); res.json({ ok: true }); });
+    db.run('DELETE FROM lists WHERE kind=? AND value=? COLLATE NOCASE AND shop_id=?', [k, v, shop]);
+    db.run(`UPDATE ${L.table} SET ${L.col}=?, updated_at=? WHERE ${L.col}=? COLLATE NOCASE AND shop_id=?`, [rep, now(), v, shop]);
+    if (rep) addVal(k, rep, shop); save(); res.json({ ok: true }); });
 
   // ---- To Do List (v10) ----
-  const roleOf = (k, r) => (get('SELECT value FROM lists WHERE kind=? AND role=?', [k, r]) || {}).value;
-  const TQ = `SELECT t.*, e.name equipment_name, e.unit equipment_unit FROM todos t LEFT JOIN equipment e ON e.id=t.equipment_id`;
-  const tvals = b => { const s = String(b.status || '').trim() || roleOf('todo_status', 'open') || listVals('todo_status')[0] || 'Open';
-    const p = String(b.priority || '').trim() || roleOf('priority', 'normal') || listVals('priority')[0] || 'Normal';
-    addVal('todo_status', s); addVal('priority', p);
-    return { title: String(b.title || '').trim(), notes: b.notes || null, status: s, priority: p, equipment_id: b.equipment_id ? +b.equipment_id : null, due_date: b.due_date || null }; };
-  const doneAt = (s, prev) => (roleOf('todo_status', 'done') || '').toLowerCase() === s.toLowerCase() ? (prev || now()) : null;
-  api.get('/todos', (req, res) => res.json(all(TQ + ' ORDER BY t.created_at DESC')));
-  api.get('/todos/:id', (req, res) => { const t = get(TQ + ' WHERE t.id=?', [+req.params.id]); t ? res.json(t) : res.status(404).json({ error: 'Not found' }); });
-  api.post('/todos', need('todo_add'), (req, res) => { const v = tvals(req.body); if (!v.title) return res.status(400).json({ error: 'Title is required' });
-    res.status(201).json({ id: run('INSERT INTO todos(title,notes,status,priority,equipment_id,due_date,author,done_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
-      [v.title, v.notes, v.status, v.priority, v.equipment_id, v.due_date, req.user.name, doneAt(v.status), now(), now()]) }); });
-  api.put('/todos/:id', (req, res) => { const t = get('SELECT * FROM todos WHERE id=?', [+req.params.id]); if (!t) return res.status(404).json({ error: 'Not found' });
-    const v = tvals(req.body); if (!v.title) return res.status(400).json({ error: 'Title is required' });
-    run('UPDATE todos SET title=?,notes=?,status=?,priority=?,equipment_id=?,due_date=?,done_at=?,updated_at=? WHERE id=?', [v.title, v.notes, v.status, v.priority, v.equipment_id, v.due_date, doneAt(v.status, t.done_at), now(), t.id]); res.json({ ok: true }); });
-  api.put('/todos/:id/done', (req, res) => { const t = get('SELECT * FROM todos WHERE id=?', [+req.params.id]); if (!t) return res.status(404).json({ error: 'Not found' });
-    const s = req.body.done ? (roleOf('todo_status', 'done') || 'Done') : (roleOf('todo_status', 'open') || listVals('todo_status')[0] || 'Open'); addVal('todo_status', s);
-    run('UPDATE todos SET status=?,done_at=?,updated_at=? WHERE id=?', [s, req.body.done ? now() : null, now(), t.id]); res.json({ ok: true, status: s }); });
-  api.delete('/todos/:id', need('todo_delete'), (req, res) => { run('DELETE FROM todos WHERE id=?', [+req.params.id]); res.json({ ok: true }); });
+  const roleOf = (k, r, shop) => (get('SELECT value FROM lists WHERE kind=? AND role=? AND shop_id=?', [k, r, shop]) || {}).value;
+  const TQ = `SELECT t.*, e.name equipment_name, e.unit equipment_unit FROM todos t LEFT JOIN equipment e ON e.id=t.equipment_id AND e.shop_id=t.shop_id`;
+  const tvals = (b, shop) => { const s = String(b.status || '').trim() || roleOf('todo_status', 'open', shop) || listVals('todo_status', shop)[0] || 'Open';
+    const p = String(b.priority || '').trim() || roleOf('priority', 'normal', shop) || listVals('priority', shop)[0] || 'Normal';
+    addVal('todo_status', s, shop); addVal('priority', p, shop);
+    const eq = b.equipment_id ? get('SELECT id FROM equipment WHERE id=? AND shop_id=?', [+b.equipment_id, shop]) : null;
+    return { title: String(b.title || '').trim(), notes: b.notes || null, status: s, priority: p, equipment_id: eq ? eq.id : null, due_date: b.due_date || null }; };
+  const doneAt = (s, prev, shop) => (roleOf('todo_status', 'done', shop) || '').toLowerCase() === s.toLowerCase() ? (prev || now()) : null;
+  api.get('/todos', (req, res) => res.json(all(TQ + ' WHERE t.shop_id=? ORDER BY t.created_at DESC', [sid(req)])));
+  api.get('/todos/:id', (req, res) => { const t = get(TQ + ' WHERE t.id=? AND t.shop_id=?', [+req.params.id, sid(req)]); t ? res.json(t) : res.status(404).json({ error: 'Not found' }); });
+  api.post('/todos', need('todo_add'), (req, res) => { const v = tvals(req.body, sid(req)); if (!v.title) return res.status(400).json({ error: 'Title is required' });
+    res.status(201).json({ id: run('INSERT INTO todos(title,notes,status,priority,equipment_id,due_date,author,done_at,shop_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+      [v.title, v.notes, v.status, v.priority, v.equipment_id, v.due_date, req.user.name, doneAt(v.status, null, sid(req)), sid(req), now(), now()]) }); });
+  api.put('/todos/:id', (req, res) => { const t = get('SELECT * FROM todos WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]); if (!t) return res.status(404).json({ error: 'Not found' });
+    const v = tvals(req.body, sid(req)); if (!v.title) return res.status(400).json({ error: 'Title is required' });
+    run('UPDATE todos SET title=?,notes=?,status=?,priority=?,equipment_id=?,due_date=?,done_at=?,updated_at=? WHERE id=? AND shop_id=?', [v.title, v.notes, v.status, v.priority, v.equipment_id, v.due_date, doneAt(v.status, t.done_at, sid(req)), now(), t.id, sid(req)]); res.json({ ok: true }); });
+  api.put('/todos/:id/done', (req, res) => { const t = get('SELECT * FROM todos WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]); if (!t) return res.status(404).json({ error: 'Not found' });
+    const s = req.body.done ? (roleOf('todo_status', 'done', sid(req)) || 'Done') : (roleOf('todo_status', 'open', sid(req)) || listVals('todo_status', sid(req))[0] || 'Open'); addVal('todo_status', s, sid(req));
+    run('UPDATE todos SET status=?,done_at=?,updated_at=? WHERE id=? AND shop_id=?', [s, req.body.done ? now() : null, now(), t.id, sid(req)]); res.json({ ok: true, status: s }); });
+  api.delete('/todos/:id', need('todo_delete'), (req, res) => { run('DELETE FROM todos WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]); res.json({ ok: true }); });
   // ---- Priority items (v12): separate urgent list, same shape as to-dos but with a category ----
-  const PQ = `SELECT t.*, e.name equipment_name, e.unit equipment_unit FROM priority_items t LEFT JOIN equipment e ON e.id=t.equipment_id`;
-  const pivals = b => { const s = String(b.status || '').trim() || roleOf('pri_status', 'open') || listVals('pri_status')[0] || 'Open';
-    const c = String(b.category || '').trim() || null; addVal('pri_status', s); if (c) addVal('pri_category', c);
-    return { title: String(b.title || '').trim(), notes: b.notes || null, status: s, category: c, equipment_id: b.equipment_id ? +b.equipment_id : null, due_date: b.due_date || null }; };
-  const pDoneAt = (s, prev) => (roleOf('pri_status', 'done') || '').toLowerCase() === s.toLowerCase() ? (prev || now()) : null;
-  const pget = id => get('SELECT * FROM priority_items WHERE id=?', [+id]);
-  api.get('/priority', (req, res) => res.json(all(PQ + ' ORDER BY t.created_at DESC')));
-  api.get('/priority/:id', (req, res) => { const t = get(PQ + ' WHERE t.id=?', [+req.params.id]); t ? res.json(t) : res.status(404).json({ error: 'Not found' }); });
-  api.post('/priority', need('pri_add'), (req, res) => { const v = pivals(req.body); if (!v.title) return res.status(400).json({ error: 'Title is required' });
-    res.status(201).json({ id: run('INSERT INTO priority_items(title,notes,status,category,equipment_id,due_date,author,done_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
-      [v.title, v.notes, v.status, v.category, v.equipment_id, v.due_date, req.user.name, pDoneAt(v.status), now(), now()]) }); });
-  api.put('/priority/:id', (req, res) => { const t = pget(req.params.id); if (!t) return res.status(404).json({ error: 'Not found' });
-    const v = pivals(req.body); if (!v.title) return res.status(400).json({ error: 'Title is required' });
-    run('UPDATE priority_items SET title=?,notes=?,status=?,category=?,equipment_id=?,due_date=?,done_at=?,updated_at=? WHERE id=?', [v.title, v.notes, v.status, v.category, v.equipment_id, v.due_date, pDoneAt(v.status, t.done_at), now(), t.id]); res.json({ ok: true }); });
-  api.put('/priority/:id/done', (req, res) => { const t = pget(req.params.id); if (!t) return res.status(404).json({ error: 'Not found' });
-    const s = req.body.done ? (roleOf('pri_status', 'done') || 'Done') : (roleOf('pri_status', 'open') || listVals('pri_status')[0] || 'Open'); addVal('pri_status', s);
-    run('UPDATE priority_items SET status=?,done_at=?,updated_at=? WHERE id=?', [s, req.body.done ? now() : null, now(), t.id]); res.json({ ok: true, status: s }); });
-  api.delete('/priority/:id', need('pri_delete'), (req, res) => { run('DELETE FROM priority_items WHERE id=?', [+req.params.id]); res.json({ ok: true }); });
+  const PQ = `SELECT t.*, e.name equipment_name, e.unit equipment_unit FROM priority_items t LEFT JOIN equipment e ON e.id=t.equipment_id AND e.shop_id=t.shop_id`;
+  const pivals = (b, shop) => { const s = String(b.status || '').trim() || roleOf('pri_status', 'open', shop) || listVals('pri_status', shop)[0] || 'Open';
+    const c = String(b.category || '').trim() || null; addVal('pri_status', s, shop); if (c) addVal('pri_category', c, shop);
+    const eq = b.equipment_id ? get('SELECT id FROM equipment WHERE id=? AND shop_id=?', [+b.equipment_id, shop]) : null;
+    return { title: String(b.title || '').trim(), notes: b.notes || null, status: s, category: c, equipment_id: eq ? eq.id : null, due_date: b.due_date || null }; };
+  const pDoneAt = (s, prev, shop) => (roleOf('pri_status', 'done', shop) || '').toLowerCase() === s.toLowerCase() ? (prev || now()) : null;
+  const pget = (id, shop) => get('SELECT * FROM priority_items WHERE id=? AND shop_id=?', [+id, shop]);
+  api.get('/priority', (req, res) => res.json(all(PQ + ' WHERE t.shop_id=? ORDER BY t.created_at DESC', [sid(req)])));
+  api.get('/priority/:id', (req, res) => { const t = get(PQ + ' WHERE t.id=? AND t.shop_id=?', [+req.params.id, sid(req)]); t ? res.json(t) : res.status(404).json({ error: 'Not found' }); });
+  api.post('/priority', need('pri_add'), (req, res) => { const v = pivals(req.body, sid(req)); if (!v.title) return res.status(400).json({ error: 'Title is required' });
+    res.status(201).json({ id: run('INSERT INTO priority_items(title,notes,status,category,equipment_id,due_date,author,done_at,shop_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+      [v.title, v.notes, v.status, v.category, v.equipment_id, v.due_date, req.user.name, pDoneAt(v.status, null, sid(req)), sid(req), now(), now()]) }); });
+  api.put('/priority/:id', (req, res) => { const t = pget(req.params.id, sid(req)); if (!t) return res.status(404).json({ error: 'Not found' });
+    const v = pivals(req.body, sid(req)); if (!v.title) return res.status(400).json({ error: 'Title is required' });
+    run('UPDATE priority_items SET title=?,notes=?,status=?,category=?,equipment_id=?,due_date=?,done_at=?,updated_at=? WHERE id=? AND shop_id=?', [v.title, v.notes, v.status, v.category, v.equipment_id, v.due_date, pDoneAt(v.status, t.done_at, sid(req)), now(), t.id, sid(req)]); res.json({ ok: true }); });
+  api.put('/priority/:id/done', (req, res) => { const t = pget(req.params.id, sid(req)); if (!t) return res.status(404).json({ error: 'Not found' });
+    const s = req.body.done ? (roleOf('pri_status', 'done', sid(req)) || 'Done') : (roleOf('pri_status', 'open', sid(req)) || listVals('pri_status', sid(req))[0] || 'Open'); addVal('pri_status', s, sid(req));
+    run('UPDATE priority_items SET status=?,done_at=?,updated_at=? WHERE id=? AND shop_id=?', [s, req.body.done ? now() : null, now(), t.id, sid(req)]); res.json({ ok: true, status: s }); });
+  api.delete('/priority/:id', need('pri_delete'), (req, res) => { run('DELETE FROM priority_items WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]); res.json({ ok: true }); });
 
   // ---- Loose shop parts ----
   const LF = ['name', 'part_number', 'manufacturer', 'category', 'stock', 'qty', 'reorder_level', 'bin', 'fits', 'supplier', 'notes', 'photo'];
   const lvals = b => LF.map(f => b[f] === '' || b[f] === undefined ? null : b[f]);
-  api.get('/loose', (req, res) => res.json(all(`SELECT id,${LF.filter(f => f !== 'photo')},is_example,updated_at,(photo IS NOT NULL AND photo<>'') has_photo FROM loose_parts ORDER BY is_example, name COLLATE NOCASE`)));
-  api.get('/loose/:id', (req, res) => { const p = get('SELECT * FROM loose_parts WHERE id=?', [+req.params.id]); p ? res.json(p) : res.status(404).json({ error: 'Not found' }); });
+  api.get('/loose', (req, res) => res.json(all(`SELECT id,${LF.filter(f => f !== 'photo')},is_example,updated_at,(photo IS NOT NULL AND photo<>'') has_photo FROM loose_parts WHERE shop_id=? ORDER BY is_example, name COLLATE NOCASE`, [sid(req)])));
+  api.get('/loose/:id', (req, res) => { const p = get('SELECT * FROM loose_parts WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]); p ? res.json(p) : res.status(404).json({ error: 'Not found' }); });
   api.get('/loose/:id/photo', (req, res) => {
-    const r = get('SELECT photo FROM loose_parts WHERE id=?', [+req.params.id]);
+    const r = get('SELECT photo FROM loose_parts WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]);
     const m = r && r.photo && /^data:(image\/[a-z+]+);base64,(.*)$/.exec(r.photo);
     if (!m) return res.status(404).end();
     res.set('Content-Type', m[1]).set('Cache-Control', 'private, max-age=60').send(Buffer.from(m[2], 'base64'));
   });
   api.post('/loose', need('parts_add'), (req, res) => {
     if (!req.body.name) return res.status(400).json({ error: 'Part name is required' });
-    addVal('category', req.body.category); addVal('stock', req.body.stock);
-    res.status(201).json({ id: run(`INSERT INTO loose_parts(${LF},created_at,updated_at) VALUES(${LF.map(() => '?')},?,?)`, [...lvals(req.body), now(), now()]) });
+    addVal('category', req.body.category, sid(req)); addVal('stock', req.body.stock, sid(req));
+    res.status(201).json({ id: run(`INSERT INTO loose_parts(${LF},shop_id,created_at,updated_at) VALUES(${LF.map(() => '?')},?,?,?)`, [...lvals(req.body), sid(req), now(), now()]) });
   });
   api.put('/loose/:id', (req, res) => {
+    if (!get('SELECT id FROM loose_parts WHERE id=? AND shop_id=?', [+req.params.id, sid(req)])) return res.status(404).json({ error: 'Not found' });
     if (!req.body.name) return res.status(400).json({ error: 'Part name is required' });
-    addVal('category', req.body.category); addVal('stock', req.body.stock);
-    run(`UPDATE loose_parts SET ${LF.map(f => f + '=?')},updated_at=? WHERE id=?`, [...lvals(req.body), now(), +req.params.id]); res.json({ ok: true });
+    addVal('category', req.body.category, sid(req)); addVal('stock', req.body.stock, sid(req));
+    run(`UPDATE loose_parts SET ${LF.map(f => f + '=?')},updated_at=? WHERE id=? AND shop_id=?`, [...lvals(req.body), now(), +req.params.id, sid(req)]); res.json({ ok: true });
   });
   api.post('/loose/:id/qty', (req, res) => {
     const d = Number(req.body.delta) || 0;
-    run('UPDATE loose_parts SET qty=MAX(0,COALESCE(qty,0)+?),updated_at=? WHERE id=?', [d, now(), +req.params.id]);
-    const p = get('SELECT qty FROM loose_parts WHERE id=?', [+req.params.id]); p ? res.json(p) : res.status(404).json({ error: 'Not found' });
+    run('UPDATE loose_parts SET qty=MAX(0,COALESCE(qty,0)+?),updated_at=? WHERE id=? AND shop_id=?', [d, now(), +req.params.id, sid(req)]);
+    const p = get('SELECT qty FROM loose_parts WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]); p ? res.json(p) : res.status(404).json({ error: 'Not found' });
   });
-  api.delete('/loose/:id', need('parts_delete'), (req, res) => { run('DELETE FROM loose_parts WHERE id=?', [+req.params.id]); res.json({ ok: true }); });
-  // Photo only update (equipment)
-  api.put('/equipment/:id/photo', (req, res) => { run('UPDATE equipment SET photo=?,updated_at=? WHERE id=?', [req.body.photo || null, now(), +req.params.id]); res.json({ ok: true }); });
+  api.delete('/loose/:id', need('parts_delete'), (req, res) => { run('DELETE FROM loose_parts WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]); res.json({ ok: true }); });
+  api.put('/equipment/:id/photo', (req, res) => { if (!eqIn(req, req.params.id)) return res.status(404).json({ error: 'Not found' }); run('UPDATE equipment SET photo=?,updated_at=? WHERE id=? AND shop_id=?', [req.body.photo || null, now(), +req.params.id, sid(req)]); res.json({ ok: true }); });
 
   // ---- Procedures: checklists ----
   const cleanItems = a => (Array.isArray(a) ? a : []).map(x => String(x || '').trim()).filter(Boolean).slice(0, 200);
   const ckOut = c => c && { ...c, items: JSON.parse(c.items || '[]') };
-  api.get('/equipment/:id/checklists', (req, res) => res.json(all(`SELECT c.*, (SELECT COUNT(*) FROM inspections i WHERE i.checklist_id=c.id) inspection_count,
-    (SELECT MAX(created_at) FROM inspections i WHERE i.checklist_id=c.id) last_done FROM checklists c WHERE equipment_id=? ORDER BY c.is_example, c.name COLLATE NOCASE`, [+req.params.id]).map(ckOut)));
-  api.get('/checklists/:id', (req, res) => { const c = ckOut(get('SELECT * FROM checklists WHERE id=?', [+req.params.id])); c ? res.json(c) : res.status(404).json({ error: 'Not found' }); });
+  api.get('/equipment/:id/checklists', (req, res) => { if (!eqIn(req, req.params.id)) return res.status(404).json({ error: 'Not found' }); res.json(all(`SELECT c.*, (SELECT COUNT(*) FROM inspections i WHERE i.checklist_id=c.id AND i.shop_id=c.shop_id) inspection_count,
+    (SELECT MAX(created_at) FROM inspections i WHERE i.checklist_id=c.id AND i.shop_id=c.shop_id) last_done FROM checklists c WHERE equipment_id=? AND shop_id=? ORDER BY c.is_example, c.name COLLATE NOCASE`, [+req.params.id, sid(req)]).map(ckOut)); });
+  api.get('/checklists/:id', (req, res) => { const c = ckOut(get('SELECT * FROM checklists WHERE id=? AND shop_id=?', [+req.params.id, sid(req)])); c ? res.json(c) : res.status(404).json({ error: 'Not found' }); });
   api.post('/equipment/:id/checklists', need('records_add'), (req, res) => {
     const name = String(req.body.name || '').trim(); if (!name) return res.status(400).json({ error: 'Checklist name is required' });
-    if (!get('SELECT id FROM equipment WHERE id=?', [+req.params.id])) return res.status(404).json({ error: 'Not found' });
-    res.status(201).json({ id: run('INSERT INTO checklists(equipment_id,name,items,created_at,updated_at) VALUES(?,?,?,?,?)', [+req.params.id, name, JSON.stringify(cleanItems(req.body.items)), now(), now()]) });
+    if (!eqIn(req, req.params.id)) return res.status(404).json({ error: 'Not found' });
+    res.status(201).json({ id: run('INSERT INTO checklists(equipment_id,name,items,shop_id,created_at,updated_at) VALUES(?,?,?,?,?,?)', [+req.params.id, name, JSON.stringify(cleanItems(req.body.items)), sid(req), now(), now()]) });
   });
   api.put('/checklists/:id', (req, res) => {
     const name = String(req.body.name || '').trim(); if (!name) return res.status(400).json({ error: 'Checklist name is required' });
-    run('UPDATE checklists SET name=?,items=?,updated_at=? WHERE id=?', [name, JSON.stringify(cleanItems(req.body.items)), now(), +req.params.id]); res.json({ ok: true });
+    if (!get('SELECT id FROM checklists WHERE id=? AND shop_id=?', [+req.params.id, sid(req)])) return res.status(404).json({ error: 'Not found' });
+    run('UPDATE checklists SET name=?,items=?,updated_at=? WHERE id=? AND shop_id=?', [name, JSON.stringify(cleanItems(req.body.items)), now(), +req.params.id, sid(req)]); res.json({ ok: true });
   });
-  api.delete('/checklists/:id', need('records_delete'), (req, res) => { run('DELETE FROM checklists WHERE id=?', [+req.params.id]); res.json({ ok: true }); });
-  // inspections (completed runs of a checklist)
+  api.delete('/checklists/:id', need('records_delete'), (req, res) => { run('DELETE FROM checklists WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]); res.json({ ok: true }); });
   const inOut = r => r && { ...r, results: JSON.parse(r.results || '[]') };
-  api.get('/checklists/:id/inspections', (req, res) => res.json(all('SELECT * FROM inspections WHERE checklist_id=? ORDER BY created_at DESC, id DESC', [+req.params.id]).map(inOut)));
+  api.get('/checklists/:id/inspections', (req, res) => { if (!get('SELECT id FROM checklists WHERE id=? AND shop_id=?', [+req.params.id, sid(req)])) return res.status(404).json({ error: 'Not found' }); res.json(all('SELECT * FROM inspections WHERE checklist_id=? AND shop_id=? ORDER BY created_at DESC, id DESC', [+req.params.id, sid(req)]).map(inOut)); });
   api.post('/checklists/:id/inspections', need('records_add'), (req, res) => {
-    const c = get('SELECT * FROM checklists WHERE id=?', [+req.params.id]); if (!c) return res.status(404).json({ error: 'Not found' });
+    const c = get('SELECT * FROM checklists WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]); if (!c) return res.status(404).json({ error: 'Not found' });
     const b = req.body, results = (Array.isArray(b.results) ? b.results : []).map(r => ({ item: String(r.item || ''), result: r.result === 'fail' ? 'fail' : r.result === 'pass' ? 'pass' : 'skip', note: String(r.note || '').trim() }));
     if (!b.performed_by) return res.status(400).json({ error: 'Your name is required' });
     if (!results.length) return res.status(400).json({ error: 'No items checked' });
-    res.status(201).json({ id: run('INSERT INTO inspections(checklist_id,equipment_id,checklist_name,performed_by,date,meter,results,pass_count,fail_count,notes,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+    res.status(201).json({ id: run('INSERT INTO inspections(checklist_id,equipment_id,checklist_name,performed_by,date,meter,results,pass_count,fail_count,notes,shop_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
       [c.id, c.equipment_id, c.name, String(b.performed_by), b.date || now().slice(0, 10), b.meter === '' || b.meter == null ? null : +b.meter, JSON.stringify(results),
-        results.filter(r => r.result === 'pass').length, results.filter(r => r.result === 'fail').length, b.notes || null, now()]) });
+        results.filter(r => r.result === 'pass').length, results.filter(r => r.result === 'fail').length, b.notes || null, sid(req), now()]) });
   });
-  api.delete('/inspections/:id', need('records_delete'), (req, res) => { run('DELETE FROM inspections WHERE id=?', [+req.params.id]); res.json({ ok: true }); });
+  api.delete('/inspections/:id', need('records_delete'), (req, res) => { run('DELETE FROM inspections WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]); res.json({ ok: true }); });
 
   // ---- Procedures: manuals & documents (files on disk in DATA_DIR/docs, random names) ----
   const SAFE_INLINE = /^(application\/pdf|image\/(png|jpeg|gif|webp|heic|heif)|text\/plain)$/;
   const docPath = n => path.join(DOCS_DIR, path.basename(n));
-  api.get('/equipment/:id/docs', (req, res) => res.json(all('SELECT id,equipment_id,title,filename,mime,size,uploaded_by,created_at,updated_at FROM documents WHERE equipment_id=? ORDER BY title COLLATE NOCASE', [+req.params.id])));
+  api.get('/equipment/:id/docs', (req, res) => { if (!eqIn(req, req.params.id)) return res.status(404).json({ error: 'Not found' }); res.json(all('SELECT id,equipment_id,title,filename,mime,size,uploaded_by,created_at,updated_at FROM documents WHERE equipment_id=? AND shop_id=? ORDER BY title COLLATE NOCASE', [+req.params.id, sid(req)])); });
   api.post('/equipment/:id/docs', need('records_add'), express.raw({ type: () => true, limit: MAX_DOC }), (req, res) => {
     const title = String(req.query.title || '').trim(), filename = path.basename(String(req.query.filename || 'file')).slice(0, 200);
     if (!title) return res.status(400).json({ error: 'Title is required' });
     if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'No file received' });
-    if (!get('SELECT id FROM equipment WHERE id=?', [+req.params.id])) return res.status(404).json({ error: 'Not found' });
+    if (!eqIn(req, req.params.id)) return res.status(404).json({ error: 'Not found' });
     const mime = String(req.query.type || 'application/octet-stream').split(';')[0].trim().toLowerCase();
     const ext = (path.extname(filename).toLowerCase().match(/^\.[a-z0-9]{1,8}$/) || [''])[0];
     const stored = require('crypto').randomBytes(24).toString('hex') + ext;
     fs.writeFileSync(docPath(stored), req.body);
-    res.status(201).json({ id: run('INSERT INTO documents(equipment_id,title,filename,stored_name,mime,size,uploaded_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
-      [+req.params.id, title, filename, stored, mime, req.body.length, String(req.query.by || '') || null, now(), now()]) });
+    res.status(201).json({ id: run('INSERT INTO documents(equipment_id,title,filename,stored_name,mime,size,uploaded_by,shop_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
+      [+req.params.id, title, filename, stored, mime, req.body.length, String(req.query.by || '') || null, sid(req), now(), now()]) });
   });
   api.get('/docs/:id/file', (req, res) => {
-    const d = get('SELECT * FROM documents WHERE id=?', [+req.params.id]);
+    const d = get('SELECT * FROM documents WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]);
     if (!d || !fs.existsSync(docPath(d.stored_name))) return res.status(404).json({ error: 'Not found' });
     const inline = SAFE_INLINE.test(d.mime || '');
     res.set('Content-Type', inline ? d.mime : 'application/octet-stream').set('X-Content-Type-Options', 'nosniff').set('Cache-Control', 'private, no-store')
@@ -503,26 +562,26 @@ const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.jo
   });
   api.put('/docs/:id', (req, res) => {
     const title = String(req.body.title || '').trim(); if (!title) return res.status(400).json({ error: 'Title is required' });
-    run('UPDATE documents SET title=?,updated_at=? WHERE id=?', [title, now(), +req.params.id]); res.json({ ok: true });
+    if (!get('SELECT id FROM documents WHERE id=? AND shop_id=?', [+req.params.id, sid(req)])) return res.status(404).json({ error: 'Not found' });
+    run('UPDATE documents SET title=?,updated_at=? WHERE id=? AND shop_id=?', [title, now(), +req.params.id, sid(req)]); res.json({ ok: true });
   });
-  // v14 mass delete: same rules + same side effects as the single deletes, one permission check for the kind
   const BULK = {
-    equipment: { perm: 'eq_delete', del: id => { const docs = all('SELECT stored_name FROM documents WHERE equipment_id=?', [id]);
-      db.run('DELETE FROM equipment WHERE id=?', [id]); db.run('UPDATE todos SET equipment_id=NULL WHERE equipment_id=?', [id]); db.run('UPDATE priority_items SET equipment_id=NULL WHERE equipment_id=?', [id]);
+    equipment: { perm: 'eq_delete', del: (id, shop) => { const docs = all('SELECT stored_name FROM documents WHERE equipment_id=? AND shop_id=?', [id, shop]);
+      db.run('DELETE FROM equipment WHERE id=? AND shop_id=?', [id, shop]); db.run('UPDATE todos SET equipment_id=NULL WHERE equipment_id=? AND shop_id=?', [id, shop]); db.run('UPDATE priority_items SET equipment_id=NULL WHERE equipment_id=? AND shop_id=?', [id, shop]);
       for (const d of docs) fs.rm(path.join(path.dirname(DB_FILE), 'docs', path.basename(d.stored_name)), { force: true }, () => {}); } },
-    loose: { perm: 'parts_delete', del: id => db.run('DELETE FROM loose_parts WHERE id=?', [id]) },
-    parts: { perm: 'parts_delete', del: id => db.run('DELETE FROM parts_v2 WHERE id=?', [id]) },
-    todos: { perm: 'todo_delete', del: id => db.run('DELETE FROM todos WHERE id=?', [id]) },
-    priority: { perm: 'pri_delete', del: id => db.run('DELETE FROM priority_items WHERE id=?', [id]) } };
+    loose: { perm: 'parts_delete', del: (id, shop) => db.run('DELETE FROM loose_parts WHERE id=? AND shop_id=?', [id, shop]) },
+    parts: { perm: 'parts_delete', del: (id, shop) => db.run('DELETE FROM parts_v2 WHERE id=? AND shop_id=?', [id, shop]) },
+    todos: { perm: 'todo_delete', del: (id, shop) => db.run('DELETE FROM todos WHERE id=? AND shop_id=?', [id, shop]) },
+    priority: { perm: 'pri_delete', del: (id, shop) => db.run('DELETE FROM priority_items WHERE id=? AND shop_id=?', [id, shop]) } };
   api.post('/bulk-delete', (req, res) => { const B = BULK[req.body.kind]; if (!B) return res.status(400).json({ error: 'Unknown kind' });
     if (!req.perms[B.perm]) return res.status(403).json({ error: 'You don’t have permission to do that. Ask an admin.' });
     const ids = [...new Set((Array.isArray(req.body.ids) ? req.body.ids : []).map(Number).filter(n => Number.isInteger(n) && n > 0))].slice(0, 1000);
     if (!ids.length) return res.status(400).json({ error: 'Nothing selected' });
-    for (const id of ids) B.del(id); save(); res.json({ ok: true, deleted: ids.length }); });
+    for (const id of ids) B.del(id, sid(req)); save(); res.json({ ok: true, deleted: ids.length }); });
 
   api.delete('/docs/:id', need('records_delete'), (req, res) => {
-    const d = get('SELECT stored_name FROM documents WHERE id=?', [+req.params.id]);
-    run('DELETE FROM documents WHERE id=?', [+req.params.id]);
+    const d = get('SELECT stored_name FROM documents WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]);
+    run('DELETE FROM documents WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]);
     if (d) fs.rm(docPath(d.stored_name), { force: true }, () => {});
     res.json({ ok: true });
   });

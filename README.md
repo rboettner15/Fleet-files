@@ -5,18 +5,18 @@ Phone app (PWA) for the company's shop equipment and vehicles: equipment list, n
 ## Run it
 ```
 npm install
-FLEET_OWNER_PIN=4321 PORT=8080 node server.js
+PORT=8080 node server.js
 # or: ./start.sh   (runs in background, log in server.log)
 ```
 Open http://localhost:8080. Data lives in `data/fleet.db` (SQLite via sql.js). Back that file up.
 
 | Setting | Env var | Default |
 |---|---|---|
-| Owner PIN (Robert – full admin) | `FLEET_OWNER_PIN` | falls back to `FLEET_ACCESS_CODE`, then `fleet2026` |
-| Old shared code – only used as the owner-PIN fallback | `FLEET_ACCESS_CODE` | `fleet2026` |
+| Owner sign-in for the original shop | `FLEET_OWNER_PIN` | off unless this is set. If it is unset, `FLEET_ACCESS_CODE` is used when that is set. If neither is set, owner sign-in does not start. |
+| Older env name, only if `FLEET_OWNER_PIN` is unset | `FLEET_ACCESS_CODE` | unset |
 | ~~Admin code~~ – **no longer used (v11)**, safe to delete | `FLEET_ADMIN_CODE` | – |
 | Port | `PORT` | `8080` |
-| Support email shown in the app and on `/support` | `FLEET_SUPPORT_EMAIL` | none until set |
+| Support email shown in the app and on `/support` | `FLEET_SUPPORT_EMAIL` | `rboettner15@gmail.com` |
 | Privacy policy contact | `PRIVACY_CONTACT_EMAIL` | `rboettner15@gmail.com` |
 | Database file | `DB_FILE` | `data/fleet.db` |
 
@@ -24,8 +24,8 @@ Open http://localhost:8080. Data lives in `data/fleet.db` (SQLite via sql.js). B
 
 ### Render env vars (v11)
 - `DATA_DIR=/var/data` (keep as is)
-- `FLEET_OWNER_PIN=<Robert's PIN>` – **add this** (any length; numbers recommended). If you skip it, the owner PIN is the current `FLEET_ACCESS_CODE`, so you're never locked out.
-- `FLEET_ACCESS_CODE` – may stay (fallback only). Coworkers can no longer get in with it.
+- `FLEET_OWNER_PIN` – set this for the original shop’s owner sign-in. If it is missing and `FLEET_ACCESS_CODE` is also missing, that sign-in does not start.
+- `FLEET_ACCESS_CODE` – used only when `FLEET_OWNER_PIN` is unset. Coworkers do not sign in with it.
 - `FLEET_ADMIN_CODE` – no longer used; you can remove it.
 
 ## People & Permissions (v11)
@@ -61,7 +61,7 @@ Native behavior that the website does not need: camera or photo library for mach
 - iPhone: open the URL in **Safari** → Share button → **Add to Home Screen** → Add.
 - Android: open in **Chrome** → ⋮ menu → **Install app** (or "Add to Home screen").
 
-## API (all need header `x-session: <token>` from `POST /api/login {name,pin}`; photo/file links use `?t=<token>`)
+## API (all need header `x-session` or the session cookie from `POST /api/login`; photo and file links do not put the session token in the URL)
 `GET /api/me`, `POST /api/logout`, admin only: `GET/POST /api/people`, `PUT/DELETE /api/people/:id` (`{role}`, `{pin}`, `{name}`), `PUT /api/permissions` (`{eq_add:true,…}`).
 `GET/POST /api/equipment`, `GET/PUT /api/equipment/:id`, `DELETE /api/equipment/:id` (admin or member with permission),
 `GET/POST /api/equipment/:id/notes`, `GET/POST /api/equipment/:id/service`, `GET /api/equipment/:id/photo`.
