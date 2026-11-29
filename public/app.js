@@ -254,23 +254,25 @@ async function api(path,opt={}){
   if(method==='GET')cacheSet(path,j);
   return j;
 }
-const WM='<span class="wm"><span class="wm-mark">▰</span>FLEET<span class="wm-y">FILES</span></span>';
+const WM_MARK='<svg class="wm-mark" width="24" height="18" viewBox="0 0 32 24" aria-hidden="true"><polygon points="9,2 31,2 27,10 5,10" fill="currentColor"/><polygon points="5,14 21,14 17,22 1,22" fill="currentColor"/></svg>';
+const WM='<span class="wm"><span class="wm-y">'+WM_MARK+'</span>FLEET<span class="wm-y">FILES</span></span>';
 function header(title,back){const t=$('#title');if(title==='Fleet Files')t.innerHTML=WM;else t.textContent=title;$('#back').hidden=!back;}
+$('#back').innerHTML=ic('chevron-left',24);$('#menu').innerHTML=ic('circle-user',24);$('#menu').setAttribute('aria-label','Account');
 $('#back').onclick=()=>history.length>1?history.back():(location.hash='');
 $('#menu').onclick=settings;
 window.addEventListener('hashchange',route);
 
 function login(){
   header('Fleet Files');document.body.classList.add('login-bg');$('#menu').hidden=true;
-  app.innerHTML=`<div class="login"><div class="login-wm">FLEET<span class="wm-y">FILES</span></div><div class="login-tag">Shop equipment · Service · Parts</div>
+  app.innerHTML=`<div class="login"><div class="login-wm"><span class="wm-y">${WM_MARK}</span><span>FLEET<span class="wm-y"> FILES</span></span></div><div class="login-tag">Equipment, parts and tasks for the shop</div>
   <p class="mini">${isNative()?'Each shop has its own records. Sign in with your shop code, or create a new shop. Try Demo never uses the company database.':'Sign in with your name and PIN. Ask the shop admin if you don’t have one. This phone will remember you.'}</p>
   ${isNative()?'<label for="shop">Shop code</label><input id="shop" value="'+esc(LS.ff_shop||'')+'" autocapitalize="off" autocomplete="off">':''}
   <label for="n">Your name</label><input id="n" value="${esc(store.name)}" autocomplete="username" autocapitalize="words">
   <label for="c">PIN</label><input id="c" type="password" inputmode="numeric" autocomplete="current-password">
-  <div class="err" id="e"></div>  <button class="btn primary block" id="go" style="margin-top:6px">Open Fleet Files</button>
+  <div class="err" id="e"></div><button class="btn primary block" id="go" style="margin-top:6px">Sign in</button>
   ${isNative()?'<button class="btn block" id="newshop" style="margin-top:12px">Create a new shop</button>':''}
-  <button class="btn block demo-btn" id="demo" style="margin-top:12px">▶ Try Demo</button><div class="mini" style="margin-top:6px">Demo uses example data only and saves nothing to the company database. App Review can use Try Demo with no account.</div>
-  <button class="btn block" id="sup" style="margin-top:12px">Support</button>
+  <button class="btn block demo-btn" id="demo" style="margin-top:12px">Try the demo</button><div class="mini" style="margin-top:6px">Demo uses example data only and saves nothing to the company database. App Review can use Try Demo with no account.</div>
+  <button class="btn block" id="sup" style="margin-top:12px">${ic('circle-help',18)}Support</button>
   <p class="mini privacy-note" style="margin-top:18px">Fleet Files saves your name, your shop’s records, photos and files to run the app. No ads. No tracking. ${PRIVACY_LINK()}</p></div>`;
   $('#demo').onclick=startDemo;
   $('#sup').onclick=()=>supportSheet();
@@ -302,16 +304,16 @@ function route(){
   if(!isDemo()&&!routeMe){routeMe=1;loadMe().then(gate);}
   $('#menu').hidden=false;document.body.classList.remove('login-bg');
   const m=location.hash.match(/^#\/eq\/(\d+)/);
-  m?detail(+m[1]):location.hash==='#/parts'?partsPage():location.hash==='#/todo'?todoPage():location.hash==='#/priority'?priorityPage():list();
+  m?detail(+m[1]):location.hash==='#/parts'?partsPage():location.hash==='#/todo'?todoPage():location.hash==='#/priority'?priorityPage():location.hash==='#/tasks'?((state.tview||(PRI_OPEN?'pri':'todo'))==='pri'?priorityPage():todoPage()):list();
   if(location.hash!=='#/priority'&&!m)refreshPriCount();
 }
 
 let cache=[];
 async function list(){
   header('Fleet Files',false);
-  app.innerHTML=SEG('eq')+SELBTN('eq')+`<input class="search" id="q" type="search" placeholder="🔍  Search name, unit #, make, VIN…" value="${esc(state.q)}">
+  app.innerHTML=SEG('eq')+`<div class="searchrow"><input class="search" id="q" type="search" placeholder="Search name, unit #, VIN" value="${esc(state.q)}">${SELBTN('eq')}</div>
    <div class="chips" id="tc"></div><div class="chips" id="sc"></div><div id="list"><div class="empty">Loading…</div></div>
-   <button class="btn primary fab" data-perm="eq_add" id="add">＋ Add Equipment</button>`;
+   <button class="btn primary fab" data-perm="eq_add" id="add">${ic('plus',20,2.25)}Add equipment</button>`;
   const chips=(el,arr,key)=>{el.innerHTML=['all',...arr].map(v=>`<button class="chip ${state[key]===v?'on':''}" data-v="${esc(v)}">${v==='all'?(key==='type'?'All types':'All status'):esc(v)}</button>`).join('')+editChip(key);
     el.onclick=e=>{if(e.target.closest('[data-edit]'))return listEditor(key,list);const b=e.target.closest('.chip');if(!b)return;state[key]=b.dataset.v;chips(el,LISTS[key],key);draw();};};
   await loadLists();if(!$('#tc'))return;chips($('#tc'),LISTS.type,'type');if(state.status!=='all'&&!LISTS.status.includes(state.status))state.status='all';chips($('#sc'),LISTS.status,'status');
@@ -331,25 +333,25 @@ function draw(){
     <div class="main"><div class="name">${esc(e.name)}</div>
      <div class="sub">${esc([e.unit&&('#'+e.unit),e.year,e.make,e.model].filter(Boolean).join(' · '))}</div>
      <div class="sub"><span class="badge b-${sc(e.status)}">${esc(e.status)}</span>${/example/i.test(e.name||'')?'<span class="badge b-ex">Example</span>':''}${e.low_parts?`<span class="badge b-low">${e.low_parts} low part${e.low_parts>1?'s':''}</span>`:''}</div>
-     <div class="sub">🔧 Last service: ${fmtDate(e.last_service)}</div></div></button>`).join('')
+     <div class="sub">${ic('wrench',15)} Last service ${fmtDate(e.last_service)}</div></div></button>`).join('')
    :`<div class="empty">${cache.length?'No equipment matches.':'No equipment yet. Tap “Add Equipment”.'}</div>`;
 }
 
 async function detail(id){
-  header('Equipment',true);app.innerHTML='<div class="empty">Loading…</div>';
+  header('Equipment',true);tabbar('eq');app.innerHTML='<div class="empty">Loading…</div>';
   let e;try{e=await api('/equipment/'+id);}catch(err){app.innerHTML=`<div class="empty">${esc(err.message)}</div>`;return;}
   await loadLists();
   header(e.unit?'#'+e.unit:'Equipment',true);
   const kv=(k,v)=>`<div class="kv"><b>${k}</b><span>${esc(v??'—')||'—'}</span></div>`;
-  app.innerHTML=`<button class="hero-wrap" id="heroBtn" aria-label="Change photo"><img class="hero" src="${e.photo||typeImg(e.type)}" alt=""><span class="hero-cta">📷 ${e.photo?'Change Photo':'Add Photo'}</span>${e.photo?'':'<span class="hero-def">Stock photo – tap to add this unit’s photo</span>'}</button>
-   ${/example/i.test(e.name||'')?'<div class="item" style="border:2px solid #5b4bd6"><b>Sample unit.</b> It is a complete record you can edit. Admins can delete it when the real machine is added.</div>':''}
+  app.innerHTML=`<button class="hero-wrap" id="heroBtn" aria-label="Change photo"><img class="hero" src="${e.photo||typeImg(e.type)}" alt=""><span class="hero-cta">${ic('camera',18)}${e.photo?'Change photo':'Add photo'}</span>${e.photo?'':'<span class="hero-def">Stock photo · tap to add your own</span>'}</button>
+   ${/example/i.test(e.name||'')?'<div class="item ex-note"><b>Sample unit.</b> It is a complete record you can edit. Admins can delete it when the real machine is added.</div>':''}
    <h2 style="margin:4px 0">${esc(e.name)}</h2>
    <div style="margin-bottom:10px"><span class="badge b-${sc(e.status)}">${esc(e.status)}</span> <span class="mini">· Last service ${fmtDate(e.last_service)}</span></div>
    <div class="row strow" style="margin-bottom:10px">${LISTS.status.map(s=>`<button class="btn ${e.status===s?'primary':''}" data-s="${esc(s)}" style="padding:0 6px;font-size:14px">${esc(s)}</button>`).join('')}</div>
    <div class="grid">${kv('Type',e.type)}${kv('Unit / ID',e.unit)}${kv('Make',e.make)}${kv('Model',e.model)}${kv('Year',e.year)}${kv(e.meter_unit==='miles'?'Mileage':'Hours',e.meter!=null?Number(e.meter).toLocaleString()+' '+(e.meter_unit||''):null)}${kv('VIN / Serial',e.vin)}${kv('Location',e.location)}</div>
-   <button class="btn block" id="edit" style="margin-top:10px">✎ Edit Details</button>
+   <button class="btn block" id="edit" style="margin-top:12px">${ic('pencil',18)}Edit details</button>
    ${(isNative()||navigator.share)?'<button class="btn block" id="share" style="margin-top:8px">Share this machine</button>':''}
-   <div class="tabs">${['notes','service','parts','procedures'].map(t=>`<button class="tab ${state.tab===t?'on':''}" data-t="${t}">${t==='parts'?'Parts':t==='service'?'Service':t==='procedures'?'Procedures':'Notes'}</button>`).join('')}</div>
+   <div class="tabs">${['notes','service','parts','procedures'].map(t=>`<button class="tab ${state.tab===t?'on':''}" data-t="${t}">${t==='parts'?'Parts':t==='service'?'Service':t==='procedures'?'Checklists':'Notes'}</button>`).join('')}</div>
    <div id="tabbody"></div>`;
   app.querySelectorAll('[data-s]').forEach(b=>b.onclick=async()=>{try{await api('/equipment/'+id,{method:'PUT',body:{...e,status:b.dataset.s}});toast('Status: '+b.dataset.s);detail(id);}catch(x){toast(x.message);}});
   $('#edit').onclick=()=>editForm(e);
@@ -364,13 +366,13 @@ async function tab(e){
   if(state.tab==='procedures')return procTab(e);
   if(state.tab==='notes'){
     tb.innerHTML=`<textarea id="nb" placeholder="Write a note about this unit…"></textarea><div class="mini" style="margin:4px 0 8px">Posting as <b>${esc(store.name)}</b></div>
-     <button class="btn primary block" data-perm="records_add" id="post">Post Note</button><div id="nl"><div class="empty">Loading…</div></div>`;
+     <button class="btn primary block" data-perm="records_add" id="post">Save note</button><div id="nl"><div class="empty">Loading…</div></div>`;
     $('#post').onclick=async()=>{const body=$('#nb').value.trim();if(!body)return toast('Type a note first');
-      try{await api(`/equipment/${e.id}/notes`,{method:'POST',body:{author:store.name,body}});toast('Note posted');tab(e);}catch(x){toast(x.message);}};
+      try{await api(`/equipment/${e.id}/notes`,{method:'POST',body:{author:store.name,body}});toast('Note saved');tab(e);}catch(x){toast(x.message);}};
     const ns=await api(`/equipment/${e.id}/notes`).catch(()=>[]);
     $('#nl').innerHTML=ns.length?ns.map(n=>`<div class="item xrow">${X('notes',n.id,'note by '+(n.author||''))}<div class="meta"><b>${esc(n.author)}</b><span>${fmtTime(n.created_at)}</span></div><div class="body">${esc(n.body)}</div></div>`).join(''):'<div class="empty">No notes yet.</div>';
     return;}
-  tb.innerHTML=`<button class="btn primary block" data-perm="records_add" id="addsvc">＋ Add Service Record</button><div id="sl"><div class="empty">Loading…</div></div>`;
+  tb.innerHTML=`<button class="btn primary block" data-perm="records_add" id="addsvc">${ic('plus',20,2.25)}Add service record</button><div id="sl"><div class="empty">Loading…</div></div>`;
   $('#addsvc').onclick=()=>serviceForm(e);
   const ss=await api(`/equipment/${e.id}/service`).catch(()=>[]);
   $('#sl').innerHTML=ss.length?ss.map(s=>`<div class="item xrow">${X('service',s.id,'service record '+fmtDate(s.date))}<div class="meta"><b>${fmtDate(s.date)}</b><span>${s.meter!=null?Number(s.meter).toLocaleString()+' '+(e.meter_unit||''):''}</span></div>
@@ -412,10 +414,10 @@ function editForm(e){
    <div class="row"><div><label>Hours / Miles</label><input id="f_meter" type="number" inputmode="decimal" value="${esc(e.meter)}"></div><div><label>Unit</label><select id="f_meter_unit">${opt(['hours','miles'],e.meter_unit)}</select></div></div>
    <label>Location</label><input id="f_location" value="${esc(e.location)}" placeholder="e.g. Shop bay 1">
    <label>Photo</label><img id="pv" class="hero" style="max-height:160px;${photo?'':'display:none'}" src="${photo||''}">
-   <div class="row"><label class="btn" style="margin:0;color:var(--text)">📷 ${photo?'Change':'Add'} Photo<input id="f_photo" type="file" accept="image/*" hidden></label>
+   <div class="row"><label class="btn" style="margin:0;color:var(--text)">${photo?'Change':'Add'} photo<input id="f_photo" type="file" accept="image/*" hidden></label>
    <button class="btn" id="rmp" ${photo?'':'hidden'}>Remove</button></div>${UPLOAD_NOTE}
    <div class="row" style="margin-top:18px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save</button></div>
-   ${isNew?'':'<button class="btn danger block" data-perm="eq_delete" id="del" style="margin-top:22px">🗑 Delete Equipment</button>'}`);
+   ${isNew?'':'<button class="btn danger block" data-perm="eq_delete" id="del" style="margin-top:22px">Delete equipment</button>'}`);
   watchPhoto($('#f_photo'),async p=>{photo=p;$('#pv').src=photo;$('#pv').style.display='';$('#rmp').hidden=false;});
   $('#rmp').onclick=()=>{photo=null;$('#pv').style.display='none';$('#rmp').hidden=true;};
   $('#x').onclick=close;
@@ -427,23 +429,33 @@ function editForm(e){
 }
 function signOutLocal(){LS.removeItem('ff_token');LS.removeItem('ff_me');ME=null;routeMe=0;close();route();}
 function settings(){
-  const install=isNative()?'':`<p class="mini" style="margin-top:16px">On the website: iPhone Safari → Share → Add to Home Screen. Android Chrome → menu → Install app.</p>`;
-  modal(`<h2>Settings</h2><div class="item"><div class="mini">Signed in as</div><b>${esc(isDemo()?'Demo User':(ME&&ME.user.name)||store.name)}</b> <span class="badge ${isAdmin()?'b-owner':'b-td'}">${isAdmin()?'Admin':'Member'}</span></div>
-   ${isAdmin()?'<button class="btn primary block" id="ppl" style="margin-top:12px">People & Permissions</button>':''}
-   ${(ME&&ME.shop&&ME.shop.code)?'<p class="mini" style="margin-top:10px">Shop code <b>'+esc(ME.shop.code)+'</b></p>':''}
-   <button class="btn block" id="sup" style="margin-top:10px">Support</button>
-   <button class="btn block" id="lo" style="margin-top:10px">Sign Out</button>
-   <button class="btn block" id="pv" style="margin-top:10px">🔒 Privacy &amp; Data</button>
-   <button class="btn block" id="cr" style="margin-top:10px">Photo Credits</button>
+  const nm=isDemo()?'Demo User':(ME&&ME.user.name)||store.name||'';const ini=nm.split(/\s+/).map(w=>w[0]||'').join('').slice(0,2).toUpperCase();
+  const th=LS.ff_theme||'auto';
+  const install=isNative()?'':`<p class="mini" style="margin-top:14px">On the website: iPhone Safari → Share → Add to Home Screen. Android Chrome → menu → Install app.</p>`;
+  modal(`<h2>Account</h2>
+   <div class="acct-row"><div class="acct-av">${esc(ini)}</div><div><b>${esc(nm)}</b><div class="mini">${isAdmin()?'Admin':'Member'}</div></div></div>
+${(ME&&ME.shop&&ME.shop.code)?`<p class="mini" style="margin-top:8px">Shop code <b>${esc(ME.shop.code)}</b></p>`:''}
+   <div class="sub-h">Appearance</div>
+   <div class="seg" id="thm">${[['auto','sun-moon','Auto'],['light','sun','Light'],['dark','moon','Dark']].map(([v,i,l])=>`<button data-th="${v}" class="${th===v?'on':''}">${ic(i,18)}${l}</button>`).join('')}</div>
+   <div class="menu-list">
+    ${isAdmin()?`<button id="ppl">${ic('users',20)}<span class="grow">People & permissions</span>${ic('chevron-right',18)}</button>`:''}
+    ${can('lists_edit')?`<button id="lst">${ic('list',20)}<span class="grow">Edit lists</span>${ic('chevron-right',18)}</button>`:''}
+    <button id="sup">${ic('circle-help',20)}<span class="grow">Support</span>${ic('chevron-right',18)}</button>
+    <button id="pv">${ic('file-text',20)}<span class="grow">Privacy &amp; Data</span>${ic('chevron-right',18)}</button>
+    <button id="cr">${ic('image',20)}<span class="grow">Photo credits</span>${ic('chevron-right',18)}</button>
+   </div>
+   <div class="menu-list"><button id="lo" class="danger-txt">${ic('log-out',20)}<span class="grow">Sign out</span></button></div>
    ${install}
-   <button class="btn danger block" id="delacc" style="margin-top:22px">Delete Account</button>
+   <div class="menu-list"><button id="delacc" class="danger-txt">${ic('trash-2',20)}<span class="grow">Delete account</span></button></div>
    <button class="btn block" id="x" style="margin-top:6px">Close</button>`);
+  $('#thm').onclick=ev=>{const b=ev.target.closest('[data-th]');if(!b)return;LS.ff_theme=b.dataset.th;applyTheme();$('#thm').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));};
   if($('#ppl'))$('#ppl').onclick=peopleSheet;
+  if($('#lst'))$('#lst').onclick=listsSheet;
   $('#sup').onclick=()=>supportSheet();
   $('#cr').onclick=credits;
   $('#pv').onclick=privacySheet;
   $('#delacc').onclick=()=>deleteAccount();
-  if(isDemo()){$('#lo').textContent=window.FF_STANDALONE?'Reset Demo':'Exit Demo';$('#lo').onclick=()=>window.FF_STANDALONE?resetDemo():exitDemo();}else
+  if(isDemo()){$('#lo').querySelector('.grow').textContent=window.FF_STANDALONE?'Reset demo':'Exit demo';$('#lo').onclick=()=>window.FF_STANDALONE?resetDemo():exitDemo();}else
   $('#lo').onclick=async()=>{try{await api('/logout',{method:'POST'});}catch(e){}signOutLocal();};
   $('#x').onclick=close;
 }
@@ -480,12 +492,20 @@ async function supportSheet(){
       toast('Sent');supportSheet();}catch(x){$('#er').textContent=x.message;}};
   $('#modal').querySelectorAll('[data-sid]').forEach(b=>b.onclick=async()=>{try{await api('/support/'+b.dataset.sid,{method:'DELETE'});supportSheet();}catch(x){toast(x.message);}});
 }
+// Edit lists lives here now (was a dashed "✎ Edit" chip at the end of every filter row)
+function listsSheet(){
+  const groups=[['Equipment',[['type','Types'],['status','Statuses']]],['Parts',[['category','Categories'],['stock','Stock labels']]],['Tasks',[['pri_category','Urgent categories'],['pri_status','Urgent statuses'],['priority','To-do priorities'],['todo_status','To-do statuses']]]];
+  modal(`<h2>Edit lists</h2><p class="mini">The choices shown in filters and forms.</p>${groups.map(([g,ks])=>`<div class="sub-h">${g}</div><div class="menu-list">${ks.map(([k,l])=>`<button data-k="${k}"><span class="grow">${l}</span>${ic('chevron-right',18)}</button>`).join('')}</div>`).join('')}
+   <button class="btn block" id="x" style="margin-top:14px">Close</button>`);
+  document.querySelectorAll('#modal [data-k]').forEach(b=>b.onclick=()=>listEditor(b.dataset.k,()=>{close();route();}));
+  $('#x').onclick=close;
+}
 
 // ---------- Equipment photo sheet ----------
 function photoSheet(e){
   modal(`<h2>Equipment Photo</h2><div class="mini">${esc(e.name)}</div>
    <img class="hero" style="margin-top:10px;max-height:200px" src="${e.photo||typeImg(e.type)}" alt="">
-   <label class="btn primary block" style="margin:10px 0 0;color:#111">📷 Take or Choose Photo<input id="ph" type="file" accept="image/*" hidden></label>${UPLOAD_NOTE}
+   <label class="btn primary block" style="margin:10px 0 0;color:#111">Take or choose photo<input id="ph" type="file" accept="image/*" hidden></label>${UPLOAD_NOTE}
    <div class="mini" style="text-align:center;margin:6px 0">On iPhone you can take a new photo or pick one from your library.</div>
    ${e.photo?'<button class="btn block" id="rm">Remove Photo (use stock photo)</button>':''}
    <button class="btn block" id="x" style="margin-top:10px">Cancel</button>`);
@@ -499,8 +519,8 @@ const money=v=>v==null||v===''?'':'$'+Number(v).toFixed(2);
 const isLow=p=>p.qty!=null&&p.reorder_level!=null&&Number(p.qty)<=Number(p.reorder_level);
 async function partsTab(e){
   const tb=$('#tabbody');
-  tb.innerHTML=`<button class="btn primary block" data-perm="parts_add" id="addp">＋ Add Part</button>
-   <input id="pq" type="search" placeholder="🔍  Search parts, part #, brand, bin…" style="margin-top:10px" value="${esc(state.pq||'')}">
+  tb.innerHTML=`<button class="btn primary block" data-perm="parts_add" id="addp">${ic('plus',20,2.25)}Add part</button>
+   <input id="pq" type="search" placeholder="Search parts, part #, brand, bin…" style="margin-top:10px" value="${esc(state.pq||'')}">
    <div id="pl"><div class="empty">Loading…</div></div>`;
   $('#addp').onclick=()=>partForm(e);
   let parts=await api(`/equipment/${e.id}/parts`).catch(()=>[]);
@@ -509,10 +529,10 @@ async function partsTab(e){
     const low=parts.filter(isLow).length;
     $('#pl').innerHTML=(low?`<div class="lowbar">⚠ ${low} part${low>1?'s':''} at or below reorder level</div>`:'')+
      (rows.length?rows.map(p=>`<button class="pcard ${isLow(p)?'low':''}" data-id="${p.id}">${X('parts',p.id,p.name)}
-       <div class="thumb">${p.photo_src?`<img src="${p.photo_src}" alt="">`:p.has_photo?`<img loading="lazy" src="${photoPath('parts',p.id,p.updated_at)}" alt="">`:'🔩'}</div>
+       <div class="thumb">${p.photo_src?`<img src="${p.photo_src}" alt="">`:p.has_photo?`<img loading="lazy" src="${photoPath('parts',p.id,p.updated_at)}" alt="">`:ic('package',28,1.75)}</div>
        <div class="main"><div class="name">${esc(p.name)}</div>
         <div class="sub">${esc([p.part_number&&('#'+p.part_number),p.manufacturer].filter(Boolean).join(' · '))}</div>
-        <div class="sub">${p.bin?'📍 '+esc(p.bin):''} ${p.price!=null?' · '+money(p.price):''}</div></div>
+        <div class="sub">${p.bin?esc(p.bin):''} ${p.price!=null?' · '+money(p.price):''}</div></div>
        <div class="qty"><b>${p.qty??'–'}</b><span>on hand</span>${isLow(p)?'<em>LOW</em>':''}</div></button>`).join('')
      :`<div class="empty">${parts.length?'No parts match.':'No parts yet. Tap “Add Part”.'}</div>`);
     $('#pl').querySelectorAll('.pcard').forEach(b=>b.onclick=()=>partView(e,+b.dataset.id));};
@@ -526,9 +546,9 @@ async function partView(e,id){
   modal(`${p.photo?`<img class="hero" src="${p.photo}" alt="" style="max-height:220px">`:''}
    <h2>${esc(p.name)}</h2>${isLow(p)?'<div class="lowbar">⚠ Low stock – at or below reorder level</div>':''}
    <div class="grid" style="margin-top:8px">${kv('Part #',esc(p.part_number))}${kv('Brand',esc(p.manufacturer))}${kv('On hand',esc(p.qty))}${kv('Reorder at',esc(p.reorder_level))}${kv('Location / bin',esc(p.bin))}${kv('Supplier',esc(p.supplier))}${kv('Price',money(p.price))}</div>
-   ${p.url?`<button class="btn block" id="supl" style="margin-top:10px">Open Supplier Link</button>`:''}
+   ${p.url?`<button class="btn block" id="supl" style="margin-top:10px">Open supplier link</button>`:''}
    ${p.notes?`<div class="item"><div class="body">${esc(p.notes)}</div></div>`:''}
-   <div class="row" style="margin-top:12px"><button class="btn" id="x">Close</button><button class="btn primary" id="ed">✎ Edit</button></div>`);
+   <div class="row" style="margin-top:12px"><button class="btn" id="x">Close</button><button class="btn primary" id="ed">Edit</button></div>`);
   $('#x').onclick=close;$('#ed').onclick=()=>partForm(e,p);
   if($('#supl'))$('#supl').onclick=()=>openExternal(p.url);
 }
@@ -544,9 +564,9 @@ function partForm(e,p){
    ${f('url','Supplier link (optional)','url','placeholder="https://…" autocapitalize="off"')}
    <label for="p_notes">Notes</label><textarea id="p_notes">${esc(p.notes)}</textarea>
    <label>Photo (optional)</label><img id="ppv" class="hero" style="max-height:160px;${photo?'':'display:none'}" src="${photo||''}">
-   <div class="row"><label class="btn" style="margin:0;color:var(--text)">📷 ${photo?'Change':'Add'} Photo<input id="p_photo" type="file" accept="image/*" hidden></label><button class="btn" id="prm" ${photo?'':'hidden'}>Remove</button></div>${UPLOAD_NOTE}
+   <div class="row"><label class="btn" style="margin:0;color:var(--text)">${photo?'Change':'Add'} photo<input id="p_photo" type="file" accept="image/*" hidden></label><button class="btn" id="prm" ${photo?'':'hidden'}>Remove</button></div>${UPLOAD_NOTE}
    <div class="row" style="margin-top:18px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save Part</button></div>
-   ${isNew?'':'<button class="btn danger block" data-perm="parts_delete" id="del" style="margin-top:22px">🗑 Delete Part</button>'}`);
+   ${isNew?'':'<button class="btn danger block" data-perm="parts_delete" id="del" style="margin-top:22px">Delete part</button>'}`);
   watchPhoto($('#p_photo'),async p2=>{photo=p2;$('#ppv').src=photo;$('#ppv').style.display='';$('#prm').hidden=false;});
   $('#prm').onclick=()=>{photo=null;$('#ppv').style.display='none';$('#prm').hidden=true;};
   $('#x').onclick=close;
@@ -562,7 +582,7 @@ function partForm(e,p){
 }
 // ---------- Procedures: inspection checklists + manuals ----------
 const fmtSize=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
-const docIcon=d=>/pdf/.test(d.mime||'')?'📕':/^image\//.test(d.mime||'')?'🖼':'📄';
+const docIcon=d=>/^image\//.test(d.mime||'')?ic('image',28,1.75):ic('file-text',28,1.75);
 const docUrl=d=>d.data?d.data:mediaUrl('/api/docs/'+d.id+'/file');
 function adminConfirm(title,text,btn,fn){
   modal(`<h2>${title}</h2><p>${text}</p>
@@ -572,10 +592,10 @@ function adminConfirm(title,text,btn,fn){
 }
 async function procTab(e){
   const tb=$('#tabbody');
-  tb.innerHTML=`<div class="sec-h">✅ Inspection Checklists</div>
+  tb.innerHTML=`<div class="sec-h">Inspection checklists</div>
    <div id="cl"><div class="empty">Loading…</div></div>
-   <button class="btn primary block" data-perm="records_add" id="addc">＋ New Checklist</button>
-   <div class="sec-h" style="margin-top:26px">📘 Manuals &amp; Documents</div>
+   <button class="btn primary block" data-perm="records_add" id="addc">${ic('plus',20,2.25)}New checklist</button>
+   <div class="sec-h" style="margin-top:26px">Manuals &amp; documents</div>
    <div id="dl"><div class="empty">Loading…</div></div>
    <label class="btn primary block" data-perm="records_add" id="upl" style="color:#111">Upload Manual / Document<input id="docf" type="file" accept=".pdf,image/*,.doc,.docx,.xls,.xlsx,.txt,.csv,.ppt,.pptx" hidden></label>
    ${UPLOAD_NOTE}
@@ -583,20 +603,20 @@ async function procTab(e){
   $('#addc').onclick=()=>checklistForm(e);
   if($('#docf'))$('#docf').onchange=ev=>{const f=ev.target.files[0];ev.target.value='';if(f)uploadForm(e,f);};
   const [cs,ds]=await Promise.all([api(`/equipment/${e.id}/checklists`).catch(()=>[]),api(`/equipment/${e.id}/docs`).catch(()=>[])]);
-  $('#cl').innerHTML=cs.length?cs.map(c=>`<button class="pcard ck" data-id="${c.id}">${X('checklists',c.id,c.name)}<div class="thumb">📋</div><div class="main"><div class="name">${esc(c.name)}</div>
-    <div class="sub">${c.items.length} item${c.items.length===1?'':'s'} · ${c.last_done?'Last done '+fmtDate(c.last_done):'Not done yet'}</div></div><div class="chev">›</div></button>`).join('')
+  $('#cl').innerHTML=cs.length?cs.map(c=>`<button class="pcard ck" data-id="${c.id}">${X('checklists',c.id,c.name)}<div class="thumb">${ic('clipboard-check',28,1.75)}</div><div class="main"><div class="name">${esc(c.name)}</div>
+    <div class="sub">${c.items.length} item${c.items.length===1?'':'s'} · ${c.last_done?'Last done '+fmtDate(c.last_done):'Not done yet'}</div></div><div class="chev">${ic('chevron-right',20)}</div></button>`).join('')
     :'<div class="empty">No checklists yet. Tap “New Checklist”.</div>';
   $('#cl').querySelectorAll('.ck').forEach(b=>b.onclick=()=>checklistView(e,cs.find(c=>c.id===+b.dataset.id)));
   $('#dl').innerHTML=ds.length?ds.map(d=>`<button class="pcard dc" data-id="${d.id}">${X('docs',d.id,d.title)}<div class="thumb">${docIcon(d)}</div><div class="main"><div class="name">${esc(d.title)}</div>
-    <div class="sub">${esc(d.filename||'')} · ${fmtSize(d.size||0)}</div><div class="sub">Added ${fmtDate(d.created_at)}${d.uploaded_by?' by '+esc(d.uploaded_by):''}</div></div><div class="chev">›</div></button>`).join('')
+    <div class="sub">${esc(d.filename||'')} · ${fmtSize(d.size||0)}</div><div class="sub">Added ${fmtDate(d.created_at)}${d.uploaded_by?' by '+esc(d.uploaded_by):''}</div></div><div class="chev">${ic('chevron-right',20)}</div></button>`).join('')
     :'<div class="empty">No manuals yet.</div>';
   $('#dl').querySelectorAll('.dc').forEach(b=>b.onclick=()=>docSheet(e,ds.find(d=>d.id===+b.dataset.id)));
 }
 function backToProc(e){close();state.tab='procedures';tab(e);}
 async function checklistView(e,c){
   modal(`<h2>${esc(c.name)}</h2><div class="mini">${esc(e.name)} · ${c.items.length} items</div>
-   <button class="btn primary block" id="run" style="margin-top:12px">▶ Start Inspection</button>
-   <div class="row" style="margin-top:10px"><button class="btn" id="x">Close</button><button class="btn" id="ed">✎ Edit List</button></div>
+   <button class="btn primary block" id="run" style="margin-top:12px">${ic('clipboard-check',20)}Start inspection</button>
+   <div class="row" style="margin-top:10px"><button class="btn" id="x">Close</button><button class="btn" id="ed">Edit list</button></div>
    <div class="sec-h" style="margin-top:20px">Past Inspections</div><div id="hl"><div class="empty">Loading…</div></div>`);
   $('#x').onclick=close;$('#ed').onclick=()=>checklistForm(e,c);$('#run').onclick=()=>runInspection(e,c);
   const hs=await api(`/checklists/${c.id}/inspections`).catch(()=>[]);
@@ -609,7 +629,7 @@ async function checklistView(e,c){
 function inspectionView(e,c,h){
   modal(`<h2>${esc(h.checklist_name||c.name)}</h2><div class="mini">${fmtDate(h.date)} · by <b>${esc(h.performed_by||'—')}</b>${h.meter!=null?' · '+Number(h.meter).toLocaleString()+' '+esc(e.meter_unit||''):''}</div>
    <div class="insp-sum ${h.fail_count?'bad':'good'}">${h.pass_count} pass · ${h.fail_count} fail</div>
-   ${h.results.map(r=>`<div class="ires ${r.result}"><span class="pf">${r.result==='pass'?'✓ PASS':r.result==='fail'?'✗ FAIL':'– SKIP'}</span><div><div>${esc(r.item)}</div>${r.note?`<div class="mini">📝 ${esc(r.note)}</div>`:''}</div></div>`).join('')}
+   ${h.results.map(r=>`<div class="ires ${r.result}"><span class="pf">${r.result==='pass'?'✓ PASS':r.result==='fail'?'✗ FAIL':'– SKIP'}</span><div><div>${esc(r.item)}</div>${r.note?`<div class="mini">${esc(r.note)}</div>`:''}</div></div>`).join('')}
    ${h.notes?`<div class="item"><div class="body">${esc(h.notes)}</div></div>`:''}
    <button class="btn block" id="bk" style="margin-top:12px">‹ Back</button>
    <button class="linkbtn" data-perm="records_delete" id="del" style="margin-top:10px;width:100%">Delete this inspection record</button>`);
@@ -623,7 +643,7 @@ function checklistForm(e,c){
    <label for="ci">Items to check – one per line</label><textarea id="ci" rows="9" placeholder="Engine oil level OK&#10;Tires OK&#10;Lights work">${esc(c.items.join('\n'))}</textarea>
    <div class="mini">Each line becomes one Pass / Fail item.</div>
    <div class="row" style="margin-top:16px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save</button></div>
-   ${isNew?'':'<button class="btn danger block" data-perm="records_delete" id="del" style="margin-top:22px">🗑 Delete Checklist</button>'}`);
+   ${isNew?'':'<button class="btn danger block" data-perm="records_delete" id="del" style="margin-top:22px">Delete checklist</button>'}`);
   $('#x').onclick=isNew?close:()=>checklistView(e,c);
   $('#s').onclick=async()=>{const name=$('#cn').value.trim(),items=$('#ci').value.split('\n').map(s=>s.trim()).filter(Boolean);
     if(!name)return toast('Give the checklist a name');if(!items.length)return toast('Add at least one item');
@@ -674,9 +694,9 @@ function docSheet(e,d){
   modal(`<div style="font-size:44px;text-align:center">${docIcon(d)}</div><h2 style="text-align:center">${esc(d.title)}</h2>
    <div class="mini" style="text-align:center">${esc(d.filename||'')} · ${fmtSize(d.size||0)} · ${fmtDate(d.created_at)}</div>
    <button class="btn primary block" id="op" style="margin-top:14px">Open</button>
-   <button class="btn block" id="rn" style="margin-top:10px">✎ Rename</button>
+   <button class="btn block" id="rn" style="margin-top:10px">Rename</button>
    <button class="btn block" id="x" style="margin-top:10px">Close</button>
-   <button class="btn danger block" data-perm="records_delete" id="del" style="margin-top:22px">🗑 Delete</button>`);
+   <button class="btn danger block" data-perm="records_delete" id="del" style="margin-top:22px">Delete</button>`);
   $('#x').onclick=close;
   $('#op').onclick=async()=>{if(d.data){openExternal(d.data);return;}try{const r=await fetch(docUrl(d),{headers:{'x-session':store.token||''},credentials:'include'});if(!r.ok)throw new Error('Could not open the file');const u=URL.createObjectURL(await r.blob());window.open(u,'_blank','noopener');}catch(x){toast(x.message||'Could not open the file');}};
   $('#rn').onclick=()=>{modal(`<h2>Rename</h2><label for="dt">Title</label><input id="dt" value="${esc(d.title)}"><div class="row" style="margin-top:16px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save</button></div>`);
@@ -686,14 +706,18 @@ function docSheet(e,d){
 }
 // ---------- Shop Parts page (loose parts not tied to a machine) ----------
 let PRI_OPEN=0;
-const SEG=on=>`<nav class="seg seg3 seg4" aria-label="Main pages"><button class="${on==='eq'?'on':''}" onclick="location.hash=''"><i>🚜</i>Equipment</button><button class="${on==='parts'?'on':''}" onclick="location.hash='#/parts'"><i>🔩</i>Parts</button><button class="${on==='todo'?'on':''}" onclick="location.hash='#/todo'"><i>✅</i>To Do List</button><button class="seg-pri ${on==='pri'?'on':''}" onclick="location.hash='#/priority'" aria-label="Priority"><i class="pri-ic">!</i>Priority<b class="prict" ${PRI_OPEN?'':'hidden'}>${PRI_OPEN>99?"99+":PRI_OPEN}</b></button></nav>`;
+const TABS=[['eq','truck','Equipment','#/'],['parts','package','Parts','#/parts'],['tasks','list-checks','Tasks','#/tasks']];
+function tabbar(on){let t=$('#tabbar');if(!t){t=document.createElement('nav');t.id='tabbar';t.className='tabbar';t.setAttribute('aria-label','Main');document.body.appendChild(t);}
+  t.innerHTML=TABS.map(([k,i,l,h])=>`<a href="${h}" class="${k===on?'on':''}" ${k===on?'aria-current="page"':''}>${ic(i,24,k===on?2.25:1.75)}<span>${l}</span>${k==='tasks'?`<b class="tb-badge prict" aria-label="${PRI_OPEN} urgent" ${PRI_OPEN?'':'hidden'}>${PRI_OPEN>99?'99+':PRI_OPEN}</b>`:''}</a>`).join('');}
+// Tasks = one tab with two lists: Urgent (priority_items) and To do (todos). Same data, one place to look.
+const SEG=on=>{const tk=on==='todo'||on==='pri';tabbar(tk?'tasks':on);return tk?`<nav class="seg" aria-label="Task lists"><button class="${on==='pri'?'on':''}" onclick="location.hash='#/priority'">${ic('triangle-alert',18)}Urgent<b class="cnt prict" ${PRI_OPEN?'':'hidden'}>${PRI_OPEN>99?'99+':PRI_OPEN}</b></button><button class="${on==='todo'?'on':''}" onclick="location.hash='#/todo'">${ic('list',18)}To do</button></nav>`:'';};
 let loose=[],machParts=[];
 async function partsPage(){
   header('Fleet Files',false);
   state.lq=state.lq||'';state.lcat=state.lcat||'all';state.lstock=state.lstock||'all';
-  app.innerHTML=SEG('parts')+SELBTN('parts')+`<input class="search" id="lq" type="search" placeholder="🔍  Search any part, part #, brand, bin…" value="${esc(state.lq)}">
+  app.innerHTML=SEG('parts')+`<div class="searchrow"><input class="search" id="lq" type="search" placeholder="Search any part, part #, bin" value="${esc(state.lq)}">${SELBTN('parts')}</div>
    <div class="chips" id="lc"></div><div class="chips" id="ls"></div><div id="list"><div class="empty">Loading…</div></div>
-   <button class="btn primary fab" data-perm="parts_add" id="add">＋ Add Part</button>`;
+   <button class="btn primary fab" data-perm="parts_add" id="add">${ic('plus',20,2.25)}Add part</button>`;
   $('#add').onclick=()=>looseForm();
   let qt;$('#lq').oninput=e=>{state.lq=e.target.value;clearTimeout(qt);qt=setTimeout(drawLoose,150);};
   $('#ls').onclick=e=>{if(e.target.closest('[data-edit]'))return listEditor('stock',partsPage);const b=e.target.closest('.chip');if(!b)return;state.lstock=b.dataset.v;drawLoose();};
@@ -713,19 +737,19 @@ function drawLoose(){
   const stk=LISTS.stock.slice();loose.forEach(p=>{if(p.stock&&!stk.includes(p.stock))stk.push(p.stock);});
   $('#ls').innerHTML=['all',...stk].map(v=>`<button class="chip ${state.lstock===v?'on':''}" data-v="${esc(v)}">${v==='all'?'All stock':esc(v)}</button>`).join('')+editChip('stock');
   const rows=loose.filter(p=>(state.lcat==='all'||p.category===state.lcat)&&(state.lstock==='all'||effStock(p)===state.lstock)&&(!q||partHit(p,q)));
-  const thumb=p=>p.photo_src?`<img src="${p.photo_src}" alt="">`:p.has_photo?`<img loading="lazy" src="${photoPath('loose',p.id,p.updated_at)}" alt="">`:'🔩';
-  let h=(q?`<div class="sec-h">🧰 Shop Parts (${rows.length})</div>`:`<div class="mini">${rows.length} of ${loose.length} shop parts${loose.filter(isLow).length?` · <b style="color:var(--orange)">${loose.filter(isLow).length} low</b>`:''}</div>`)+
+  const thumb=p=>p.photo_src?`<img src="${p.photo_src}" alt="">`:p.has_photo?`<img loading="lazy" src="${photoPath('loose',p.id,p.updated_at)}" alt="">`:ic('package',28,1.75);
+  let h=(q?`<div class="sec-h">Shop parts (${rows.length})</div>`:`<div class="mini">${rows.length} of ${loose.length} shop parts${loose.filter(isLow).length?` · <b style="color:var(--orange)">${loose.filter(isLow).length} low</b>`:''}</div>`)+
    (rows.length?rows.map(p=>`<button class="pcard lp ${isLow(p)?'low':''}" data-sel="loose" data-id="${p.id}">${X('loose',p.id,p.name)}<div class="thumb">${thumb(p)}</div>
     <div class="main"><div class="name">${esc(p.name)}</div>
      <div class="sub">${esc([p.part_number&&('#'+p.part_number),p.manufacturer].filter(Boolean).join(' · '))}</div>
-     <div class="sub">${p.category?`<span class="badge b-cat">${esc(p.category)}</span>`:''}${p.stock?`<span class="badge b-stk">${esc(p.stock)}</span>`:''}${/example/i.test(p.name||'')?'<span class="badge b-ex">Example</span>':''}${p.bin?' 📍 '+esc(p.bin):''}</div></div>
+     <div class="sub">${p.category?`<span class="badge b-cat">${esc(p.category)}</span>`:''}${p.stock?`<span class="badge b-stk">${esc(p.stock)}</span>`:''}${/example/i.test(p.name||'')?'<span class="badge b-ex">Example</span>':''}${p.bin?' · '+esc(p.bin):''}</div></div>
     <div class="qty"><b>${p.qty??'–'}</b><span>on hand</span>${isLow(p)?'<em>LOW</em>':''}</div></button>`).join('')
    :`<div class="empty">${loose.length?'No shop parts match.':'No shop parts yet. Tap “Add Part”.'}</div>`);
   if(q){const mp=machParts.filter(p=>partHit(p,q)).slice(0,50);
-    h+=`<div class="sec-h" style="margin-top:18px">🚜 On Equipment (${mp.length})</div>`+(mp.length?mp.map(p=>`
+    h+=`<div class="sec-h" style="margin-top:18px">On equipment (${mp.length})</div>`+(mp.length?mp.map(p=>`
      <button class="pcard sp ${isLow(p)?'low':''}" data-sel="parts" data-id="${p.id}" data-eq="${p.equipment_id}">${X('parts',p.id,p.name)}<div class="main"><div class="name">${esc(p.name)}</div>
       <div class="sub">${p.part_number?'#'+esc(p.part_number):'No part #'}${p.manufacturer?' · '+esc(p.manufacturer):''}</div>
-      <div class="sub">🚜 ${esc(p.equipment_name||'')}${p.equipment_unit?' · #'+esc(p.equipment_unit):''}</div></div>
+      <div class="sub">${ic('truck',15)} ${esc(p.equipment_name||'')}${p.equipment_unit?' · #'+esc(p.equipment_unit):''}</div></div>
       <div class="qty"><b>${p.qty??'–'}</b><span>on hand</span>${isLow(p)?'<em>LOW</em>':''}</div></button>`).join(''):'<div class="empty" style="padding:12px">No machine parts match.</div>');}
   $('#list').innerHTML=h;
   $('#list').querySelectorAll('.lp').forEach(b=>b.onclick=()=>looseView(+b.dataset.id));
@@ -737,11 +761,11 @@ async function looseView(id){
   modal(`${p.photo?`<img class="hero" src="${p.photo}" alt="" style="max-height:220px">`:''}
    <h2>${esc(p.name)}</h2>${/example/i.test(p.name||'')?'<div class="mini">Sample part. An admin can delete it.</div>':''}
    <div id="lowb">${isLow(p)?'<div class="lowbar">⚠ Low stock – at or below reorder level</div>':''}</div>
-   <div class="qtybox"><button class="btn qbtn" id="qm" aria-label="One less">−</button><div><b id="qv">${p.qty??0}</b><span>on hand</span></div><button class="btn qbtn" id="qp" aria-label="One more">＋</button></div>
+   <div class="qtybox"><button class="btn qbtn" id="qm" aria-label="One less">${ic('minus',30,2.25)}</button><div><b id="qv">${p.qty??0}</b><span>on hand</span></div><button class="btn qbtn" id="qp" aria-label="One more">${ic('plus',30,2.25)}</button></div>
    <div class="grid" style="margin-top:8px">${kv('Part #',esc(p.part_number))}${kv('Brand',esc(p.manufacturer))}${kv('Category',esc(p.category))}${kv('Stock',esc(effStock(p))+(p.stock?'':' (auto)'))}${kv('Reorder at',esc(p.reorder_level))}${kv('Location / bin',esc(p.bin))}${kv('Supplier',esc(p.supplier))}</div>
    ${p.fits?`<div class="item"><div class="mini">Fits</div><div class="body">${esc(p.fits)}</div></div>`:''}
    ${p.notes?`<div class="item"><div class="body">${esc(p.notes)}</div></div>`:''}
-   <div class="row" style="margin-top:12px"><button class="btn" id="x">Close</button><button class="btn primary" id="ed">✎ Edit</button></div>`);
+   <div class="row" style="margin-top:12px"><button class="btn" id="x">Close</button><button class="btn primary" id="ed">Edit</button></div>`);
   const bump=async dl=>{try{const r=await api(`/loose/${p.id}/qty`,{method:'POST',body:{delta:dl}});p.qty=r.qty;$('#qv').textContent=r.qty;
     $('#lowb').innerHTML=isLow(p)?'<div class="lowbar">⚠ Low stock – at or below reorder level</div>':'';const l=loose.find(x=>x.id===p.id);if(l){l.qty=r.qty;drawLoose();}}catch(x){toast(x.message);}};
   $('#qm').onclick=()=>bump(-1);$('#qp').onclick=()=>bump(1);
@@ -760,9 +784,9 @@ function looseForm(p){
    ${f('supplier','Supplier')}
    <label for="l_notes">Notes</label><textarea id="l_notes">${esc(p.notes)}</textarea>
    <label>Photo (optional)</label><img id="lpv" class="hero" style="max-height:160px;${photo?'':'display:none'}" src="${photo||''}">
-   <div class="row"><label class="btn" style="margin:0;color:var(--text)">📷 ${photo?'Change':'Add'} Photo<input id="l_photo" type="file" accept="image/*" hidden></label><button class="btn" id="lrm" ${photo?'':'hidden'}>Remove</button></div>${UPLOAD_NOTE}
+   <div class="row"><label class="btn" style="margin:0;color:var(--text)">${photo?'Change':'Add'} photo<input id="l_photo" type="file" accept="image/*" hidden></label><button class="btn" id="lrm" ${photo?'':'hidden'}>Remove</button></div>${UPLOAD_NOTE}
    <div class="row" style="margin-top:18px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save Part</button></div>
-   ${isNew?'':'<button class="btn danger block" data-perm="parts_delete" id="del" style="margin-top:22px">🗑 Delete Part</button>'}`);
+   ${isNew?'':'<button class="btn danger block" data-perm="parts_delete" id="del" style="margin-top:22px">Delete part</button>'}`);
   watchPhoto($('#l_photo'),async p2=>{photo=p2;$('#lpv').src=photo;$('#lpv').style.display='';$('#lrm').hidden=false;});
   $('#lrm').onclick=()=>{photo=null;$('#lpv').style.display='none';$('#lrm').hidden=true;};
   $('#x').onclick=isNew?close:()=>looseView(p.id);
@@ -781,7 +805,7 @@ const autoStock=p=>p.qty==null||p.qty===''?'':Number(p.qty)<=0?roleVal('stock','
 const effStock=p=>p.stock||autoStock(p);
 const LNAME={type:['type','types','machine','machines'],category:['category','categories','shop part','shop parts'],status:['status','statuses','machine','machines'],stock:['stock status','stock statuses','shop part','shop parts'],todo_status:['status','statuses','to-do','to-dos'],priority:['priority','priorities','to-do','to-dos'],pri_status:['status','statuses','priority item','priority items'],pri_category:['category','categories','priority item','priority items']};
 async function loadLists(){try{const l=await api('/lists');if(l&&l.type){Object.assign(LISTS,l);LISTS.roles=l.roles||{};}}catch(e){}}
-const editChip=kind=>`<button data-perm="lists_edit" class="chip chip-edit" data-edit="${kind}" aria-label="Edit ${LNAME[kind][1]}">✎ Edit</button>`;
+const editChip=kind=>`<button data-perm="lists_edit" class="chip chip-edit" data-edit="${kind}" aria-label="Edit ${LNAME[kind][1]}">Edit</button>`;
 // <select> of the list + "New…" which reveals a text box
 function pickField(id,label,kind,val){const vs=LISTS[kind].slice();if(val&&!vs.some(v=>v.toLowerCase()===String(val).toLowerCase()))vs.push(val);
   return `<div><label for="${id}">${label}</label><select id="${id}" onchange="document.getElementById('${id}_new').hidden=this.value!=='__new'">
@@ -794,7 +818,7 @@ async function listEditor(kind,after){
     modal(`<h2>Edit ${many}</h2><div class="mini">Rename by typing in a box (saves when you leave it). Renaming updates every ${thing} using it.</div>
      <div id="lerows">${vs.map((v,i)=>`<div class="lerow"><input class="lein" data-i="${i}" value="${esc(v)}" aria-label="${esc(v)}">
       <button class="btn lebtn" data-up="${i}" ${i?'':'disabled'} aria-label="Move up">↑</button><button class="btn lebtn" data-dn="${i}" ${i<vs.length-1?'':'disabled'} aria-label="Move down">↓</button>
-      <button class="btn lebtn danger" data-del="${i}" aria-label="Delete ${esc(v)}">🗑</button></div>`).join('')||'<div class="empty">No '+many+' yet.</div>'}</div>
+      <button class="btn lebtn danger" data-del="${i}" aria-label="Delete ${esc(v)}">${ic('trash-2',20)}</button></div>`).join('')||'<div class="empty">No '+many+' yet.</div>'}</div>
      <label for="lenew">Add a new ${one}</label><div class="row"><input id="lenew" placeholder="e.g. ${({type:'skid steer',category:'Lights',status:'waiting on parts',stock:'On order',todo_status:'Waiting on parts',priority:'Urgent',pri_status:'Waiting on parts',pri_category:'Hydraulics'})[kind]}" style="flex:2"><button class="btn primary" id="leadd">＋ Add</button></div>
      <button class="btn block" id="x" style="margin-top:16px">Done</button>`);
     $('#x').onclick=()=>{close();after();};
@@ -825,11 +849,11 @@ const prCls=p=>({high:'pr-high',normal:'pr-normal',low:'pr-low'})[((LISTS.roles|
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);};
 let todos=[];
 async function todoPage(){
-  header('To Do List',false);
+  header('Tasks',false);state.tview='todo';
   state.tq=state.tq||'';state.tstat=state.tstat||'all';state.tpri=state.tpri||'all';
-  app.innerHTML=SEG('todo')+SELBTN('todo')+`<input class="search" id="tq" type="search" placeholder="🔍  Search to-dos, notes, machine…" value="${esc(state.tq)}">
+  app.innerHTML=SEG('todo')+`<div class="searchrow"><input class="search" id="tq" type="search" placeholder="Search to-dos" value="${esc(state.tq)}">${SELBTN('todo')}</div>
    <div class="chips" id="tsc"></div><div class="chips" id="tpc"></div><div id="list"><div class="empty">Loading…</div></div>
-   <button class="btn primary fab" data-perm="todo_add" id="add">＋ Add To Do</button>`;
+   <button class="btn primary fab" data-perm="todo_add" id="add">${ic('plus',20,2.25)}Add to-do</button>`;
   $('#add').onclick=()=>todoForm();
   let qt;$('#tq').oninput=e=>{state.tq=e.target.value;clearTimeout(qt);qt=setTimeout(drawTodos,150);};
   const chipRow=(id,kind,key,allLbl)=>{$(id).onclick=e=>{if(e.target.closest('[data-edit]'))return listEditor(kind,todoPage);const b=e.target.closest('.chip');if(!b)return;state[key]=b.dataset.v;drawTodos();};};
@@ -849,25 +873,25 @@ function drawTodos(){if(!$('#tsc'))return;
   const open=todos.filter(t=>!isDone(t)).length,od=todos.filter(t=>!isDone(t)&&t.due_date&&t.due_date<today()).length;
   $('#list').innerHTML=`<div class="mini">${rows.length} of ${todos.length} to-dos · ${open} open${od?` · <b style="color:var(--red)">${od} overdue</b>`:''}</div>`+
    (rows.length?rows.map(t=>`<div class="tcard ${isDone(t)?'done':''} ${prCls(t.priority)}" data-sel="todos" data-id="${t.id}">${X('todos',t.id,t.title)}
-     <button class="tcheck" data-done="${t.id}" aria-label="${isDone(t)?'Mark not done':'Mark done'}">${isDone(t)?'✓':''}</button>
+     <button class="tcheck" data-done="${t.id}" aria-label="${isDone(t)?'Mark not done':'Mark done'}">${isDone(t)?ic('check',16,3):''}</button>
      <div class="main"><div class="name">${esc(t.title)}</div>
-      <div class="sub"><span class="badge ${prCls(t.priority)}">${esc(t.priority||'')}</span><span class="badge b-td">${esc(t.status||'')}</span>${t.due_date?`<span class="due ${!isDone(t)&&t.due_date<today()?'late':''}">📅 ${fmtDate(t.due_date)}</span>`:''}</div>
-      ${t.equipment_id&&t.equipment_name?`<button class="eqlink" data-eq="${t.equipment_id}">🚜 ${esc(t.equipment_name)}${t.equipment_unit?' · #'+esc(t.equipment_unit):''}</button>`:''}</div>
-     <div class="chev">›</div></div>`).join(''):`<div class="empty">${todos.length?'No to-dos match.':'Nothing to do yet. Tap “＋ Add To Do”.'}</div>`);
+      <div class="sub"><span class="badge ${prCls(t.priority)}">${esc(t.priority||'')}</span><span class="badge b-td">${esc(t.status||'')}</span>${t.due_date?`<span class="due ${!isDone(t)&&t.due_date<today()?'late':''}">Due ${fmtDate(t.due_date)}</span>`:''}</div>
+      ${t.equipment_id&&t.equipment_name?`<button class="eqlink" data-eq="${t.equipment_id}">${ic('truck',15)} ${esc(t.equipment_name)}${t.equipment_unit?' · #'+esc(t.equipment_unit):''}</button>`:''}</div>
+     <div class="chev">${ic('chevron-right',20)}</div></div>`).join(''):`<div class="empty">${todos.length?'No to-dos match.':'Nothing to do yet. Tap “Add to-do”.'}</div>`);
   $('#list').onclick=e=>{const d=e.target.closest('[data-done]');if(d)return toggleDone(todos.find(t=>t.id===+d.dataset.done));
     const q=e.target.closest('[data-eq]');if(q){location.hash='#/eq/'+q.dataset.eq;return;}
     const c=e.target.closest('.tcard');if(c)todoDetail(todos.find(t=>t.id===+c.dataset.id));};
 }
 async function toggleDone(t,after){try{const r=await api(`/todos/${t.id}/done`,{method:'PUT',body:{done:!isDone(t)}});t.status=r.status;t.done_at=isDone(t)?new Date().toISOString():null;
-  toast(isDone(t)?'Marked done ✓':'Reopened');await loadLists();if(after)after();else drawTodos();}catch(x){toast(x.message);}}
+  toast(isDone(t)?'Marked done':'Reopened');await loadLists();if(after)after();else drawTodos();}catch(x){toast(x.message);}}
 function todoDetail(t){
   const kv=(k,v)=>`<div class="kv"><b>${k}</b><span>${v||'—'}</span></div>`;
   modal(`<h2>${esc(t.title)}</h2><div class="sub" style="margin-bottom:8px"><span class="badge ${prCls(t.priority)}">${esc(t.priority)}</span><span class="badge b-td">${esc(t.status)}</span></div>
    ${t.notes?`<div class="item"><div class="body" style="white-space:pre-wrap">${esc(t.notes)}</div></div>`:''}
    <div class="grid">${kv('Due',t.due_date?fmtDate(t.due_date):'')}${kv('Machine',t.equipment_name?esc(t.equipment_name):'')}${kv('Added by',esc(t.author))}${kv('Added',fmtTime(t.created_at))}${kv('Updated',fmtTime(t.updated_at))}${t.done_at?kv('Done',fmtTime(t.done_at)):''}</div>
-   <button class="btn ${isDone(t)?'':'primary'} block" id="dn" style="margin-top:12px">${isDone(t)?'↺ Reopen':'✓ Mark Done'}</button>
-   ${t.equipment_id&&t.equipment_name?`<button class="btn block" id="oe" style="margin-top:8px">🚜 Open ${esc(t.equipment_name)}</button>`:''}
-   <div class="row" style="margin-top:8px"><button class="btn" id="x">Close</button><button class="btn" id="ed">✎ Edit</button></div>`);
+   <button class="btn ${isDone(t)?'':'primary'} block" id="dn" style="margin-top:12px">${isDone(t)?'Reopen':'Mark done'}</button>
+   ${t.equipment_id&&t.equipment_name?`<button class="btn block" id="oe" style="margin-top:8px">${ic('truck',18)} Open ${esc(t.equipment_name)}</button>`:''}
+   <div class="row" style="margin-top:8px"><button class="btn" id="x">Close</button><button class="btn" id="ed">Edit</button></div>`);
   $('#x').onclick=close;$('#ed').onclick=()=>todoForm(t);
   $('#dn').onclick=()=>toggleDone(t,()=>{drawTodos();todoDetail(t);});
   if($('#oe'))$('#oe').onclick=()=>{close();location.hash='#/eq/'+t.equipment_id;};
@@ -883,7 +907,7 @@ async function todoForm(t){
    <label for="t_due">Due date (optional)</label><input id="t_due" type="date" value="${esc(t.due_date)}">
    <div class="mini" style="margin-top:8px">${isNew?`Added by <b>${esc(store.name)}</b>`:`Added by <b>${esc(t.author||'—')}</b> · ${fmtTime(t.created_at)}`}</div>
    <div class="row" style="margin-top:16px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save</button></div>
-   ${isNew?'':'<button class="btn danger block" data-perm="todo_delete" id="del" style="margin-top:22px">🗑 Delete To Do</button>'}`);
+   ${isNew?'':'<button class="btn danger block" data-perm="todo_delete" id="del" style="margin-top:22px">Delete to-do</button>'}`);
   $('#x').onclick=close;
   $('#s').onclick=async()=>{const b={title:$('#t_title').value.trim(),notes:$('#t_notes').value.trim(),status:pickVal('t_status'),priority:pickVal('t_priority'),equipment_id:$('#t_eq').value||null,due_date:$('#t_due').value||null,author:store.name};
     if(!b.title)return toast('Title is required');
@@ -897,12 +921,12 @@ let pitems=[];
 function setPriCount(n){PRI_OPEN=n;document.querySelectorAll('.prict').forEach(b=>{b.textContent=n>99?'99+':n;b.setAttribute('aria-label',n+' open priority items');b.hidden=!n;});}
 async function refreshPriCount(){try{setPriCount((await api('/priority')).filter(t=>!piDone(t)).length);}catch(e){}}
 async function priorityPage(){
-  header('Priority',false);
+  header('Tasks',false);state.tview='pri';
   state.pq=state.pq||'';state.pstat=state.pstat||'all';state.pcat=state.pcat||'all';
-  app.innerHTML=SEG('pri')+SELBTN('pri')+`<input class="search" id="pq" type="search" placeholder="🔍  Search priority items, notes, machine…" value="${esc(state.pq)}">
+  app.innerHTML=SEG('pri')+`<div class="searchrow"><input class="search" id="pq" type="search" placeholder="Search urgent items" value="${esc(state.pq)}">${SELBTN('pri')}</div>
    ${isNative()?'<button class="btn block" id="remind" type="button">Remind me at 7:00 about open items</button>':''}
    <div class="chips" id="psc"></div><div class="chips" id="pcc"></div><div id="list"><div class="empty">Loading…</div></div>
-   <button class="btn primary fab pri-fab" data-perm="pri_add" id="add">＋ Add Priority Item</button>`;
+   <button class="btn primary fab pri-fab" data-perm="pri_add" id="add">${ic('plus',20,2.25)}Add urgent item</button>`;
   $('#add').onclick=()=>priForm();
   let qt;$('#pq').oninput=e=>{state.pq=e.target.value;clearTimeout(qt);qt=setTimeout(drawPri,150);};
   const chipRow=(id,kind,key)=>{$(id).onclick=e=>{if(e.target.closest('[data-edit]'))return listEditor(kind,priorityPage);const b=e.target.closest('.chip');if(!b)return;state[key]=b.dataset.v;drawPri();};};
@@ -922,27 +946,27 @@ function drawPri(){if(!$('#psc'))return;
    .sort((a,b)=>piDone(a)-piDone(b)||(a.due_date||'9999').localeCompare(b.due_date||'9999')||b.created_at.localeCompare(a.created_at));
   const open=pitems.filter(t=>!piDone(t)).length,od=pitems.filter(t=>!piDone(t)&&t.due_date&&t.due_date<today()).length;setPriCount(open);
   if(isNative())syncPriorityReminder(pitems,false).catch(()=>{});
-  $('#list').innerHTML=`<div class="mini">${rows.length} of ${pitems.length} priority items · ${open} open${od?` · <b style="color:var(--red)">${od} overdue</b>`:''}</div>`+
+  $('#list').innerHTML=`<div class="mini">${rows.length} of ${pitems.length} urgent items · ${open} open${od?` · <b style="color:var(--red)">${od} overdue</b>`:''}</div>`+
    (rows.length?rows.map(t=>`<div class="tcard pcard ${piDone(t)?'done':''}" data-sel="priority" data-id="${t.id}">${X('priority',t.id,t.title)}
-     <button class="tcheck" data-done="${t.id}" aria-label="${piDone(t)?'Mark not done':'Mark done'}">${piDone(t)?'✓':''}</button>
+     <button class="tcheck" data-done="${t.id}" aria-label="${piDone(t)?'Mark not done':'Mark done'}">${piDone(t)?ic('check',16,3):''}</button>
      <div class="main"><div class="name">${esc(t.title)}</div>
-      <div class="sub">${t.category?`<span class="badge b-pri">${esc(t.category)}</span>`:''}<span class="badge b-td">${esc(t.status||'')}</span>${t.due_date?`<span class="due ${!piDone(t)&&t.due_date<today()?'late':''}">📅 ${fmtDate(t.due_date)}</span>`:''}</div>
-      ${t.equipment_id&&t.equipment_name?`<button class="eqlink" data-eq="${t.equipment_id}">🚜 ${esc(t.equipment_name)}${t.equipment_unit?' · #'+esc(t.equipment_unit):''}</button>`:''}</div>
-     <div class="chev">›</div></div>`).join(''):`<div class="empty">${pitems.length?'No priority items match.':'No priority items. Tap “＋ Add Priority Item” for anything urgent.'}</div>`);
+      <div class="sub">${t.category?`<span class="badge b-pri">${esc(t.category)}</span>`:''}<span class="badge b-td">${esc(t.status||'')}</span>${t.due_date?`<span class="due ${!piDone(t)&&t.due_date<today()?'late':''}">Due ${fmtDate(t.due_date)}</span>`:''}</div>
+      ${t.equipment_id&&t.equipment_name?`<button class="eqlink" data-eq="${t.equipment_id}">${ic('truck',15)} ${esc(t.equipment_name)}${t.equipment_unit?' · #'+esc(t.equipment_unit):''}</button>`:''}</div>
+     <div class="chev">${ic('chevron-right',20)}</div></div>`).join(''):`<div class="empty">${pitems.length?'No urgent items match.':'Nothing urgent. Tap “Add urgent item” for safety issues or breakdowns.'}</div>`);
   $('#list').onclick=e=>{const d=e.target.closest('[data-done]');if(d)return priDone(pitems.find(t=>t.id===+d.dataset.done));
     const q=e.target.closest('[data-eq]');if(q){location.hash='#/eq/'+q.dataset.eq;return;}
     const c=e.target.closest('.tcard');if(c)priDetail(pitems.find(t=>t.id===+c.dataset.id));};
 }
 async function priDone(t,after){try{const r=await api(`/priority/${t.id}/done`,{method:'PUT',body:{done:!piDone(t)}});t.status=r.status;t.done_at=piDone(t)?new Date().toISOString():null;
-  toast(piDone(t)?'Marked done ✓':'Reopened');await loadLists();if(after)after();else drawPri();}catch(x){toast(x.message);}}
+  toast(piDone(t)?'Marked done':'Reopened');await loadLists();if(after)after();else drawPri();}catch(x){toast(x.message);}}
 function priDetail(t){
   const kv=(k,v)=>`<div class="kv"><b>${k}</b><span>${v||'—'}</span></div>`;
   modal(`<h2><span class="pri-ic">!</span> ${esc(t.title)}</h2><div class="sub" style="margin-bottom:8px">${t.category?`<span class="badge b-pri">${esc(t.category)}</span>`:''}<span class="badge b-td">${esc(t.status)}</span></div>
    ${t.notes?`<div class="item"><div class="body" style="white-space:pre-wrap">${esc(t.notes)}</div></div>`:''}
    <div class="grid">${kv('Due',t.due_date?fmtDate(t.due_date):'')}${kv('Machine',t.equipment_name?esc(t.equipment_name):'')}${kv('Added by',esc(t.author))}${kv('Added',fmtTime(t.created_at))}${kv('Updated',fmtTime(t.updated_at))}${t.done_at?kv('Done',fmtTime(t.done_at)):''}</div>
-   <button class="btn ${piDone(t)?'':'primary'} block" id="dn" style="margin-top:12px">${piDone(t)?'↺ Reopen':'✓ Mark Done'}</button>
-   ${t.equipment_id&&t.equipment_name?`<button class="btn block" id="oe" style="margin-top:8px">🚜 Open ${esc(t.equipment_name)}</button>`:''}
-   <div class="row" style="margin-top:8px"><button class="btn" id="x">Close</button><button class="btn" id="ed">✎ Edit</button></div>`);
+   <button class="btn ${piDone(t)?'':'primary'} block" id="dn" style="margin-top:12px">${piDone(t)?'Reopen':'Mark done'}</button>
+   ${t.equipment_id&&t.equipment_name?`<button class="btn block" id="oe" style="margin-top:8px">${ic('truck',18)} Open ${esc(t.equipment_name)}</button>`:''}
+   <div class="row" style="margin-top:8px"><button class="btn" id="x">Close</button><button class="btn" id="ed">Edit</button></div>`);
   $('#x').onclick=close;$('#ed').onclick=()=>priForm(t);
   $('#dn').onclick=()=>priDone(t,()=>{drawPri();priDetail(t);});
   if($('#oe'))$('#oe').onclick=()=>{close();location.hash='#/eq/'+t.equipment_id;};
@@ -958,7 +982,7 @@ async function priForm(t){
    <label for="pi_due">Due date (optional)</label><input id="pi_due" type="date" value="${esc(t.due_date)}">
    <div class="mini" style="margin-top:8px">${isNew?`Added by <b>${esc(store.name)}</b>`:`Added by <b>${esc(t.author||'—')}</b> · ${fmtTime(t.created_at)}`}</div>
    <div class="row" style="margin-top:16px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save</button></div>
-   ${isNew?'':'<button class="btn danger block" data-perm="pri_delete" id="del" style="margin-top:22px">🗑 Delete Priority Item</button>'}`);
+   ${isNew?'':'<button class="btn danger block" data-perm="pri_delete" id="del" style="margin-top:22px">Delete urgent item</button>'}`);
   $('#x').onclick=close;
   $('#s').onclick=async()=>{const b={title:$('#pi_title').value.trim(),notes:$('#pi_notes').value.trim(),status:pickVal('pi_status'),category:pickVal('pi_category'),equipment_id:$('#pi_eq').value||null,due_date:$('#pi_due').value||null,author:store.name};
     if(!b.title)return toast('Title is required');
@@ -972,9 +996,9 @@ const XK={equipment:{path:'/equipment/',perm:'eq_delete',one:'machine'},loose:{p
   inspections:{path:'/inspections/',perm:'records_delete',one:'inspection'},docs:{path:'/docs/',perm:'records_delete',one:'document'}};
 const EQ_NOTE='Its notes, service records, parts, checklists, inspections and manuals are deleted too. Linked to-dos and priority items are kept (just unlinked).';
 // ✕ is a span (cards are <button>s, and buttons can't hold buttons)
-const X=(k,id,nm)=>`<span class="xdel" role="button" tabindex="0" data-perm="${XK[k].perm}" data-xk="${k}" data-id="${id}" data-nm="${esc(nm||'')}" aria-label="Delete ${esc(nm||XK[k].one)}">✕</span>`;
+const X=(k,id,nm)=>`<span class="xdel" role="button" tabindex="0" data-perm="${XK[k].perm}" data-xk="${k}" data-id="${id}" data-nm="${esc(nm||'')}" aria-label="Delete ${esc(nm||XK[k].one)}">${ic('x',18)}</span>`;
 const SELPERM={eq:'eq_delete',parts:'parts_delete',todo:'todo_delete',pri:'pri_delete'};
-const SELBTN=pg=>`<div class="seltools" data-perm="${SELPERM[pg]}"><button class="btn selbtn" id="selbtn" onclick="selStart()">☑ Select</button></div>`;
+const SELBTN=pg=>`<div class="seltools" data-perm="${SELPERM[pg]}"><button class="btn selbtn" id="selbtn" onclick="selStart()" aria-label="Select items to delete" title="Select">${ic('square-check',22)}</button></div>`;
 const SEL={on:false,set:new Set()};
 async function bulkDelete(items){const by={};items.forEach(s=>{const [k,id]=s.split(':');(by[k]=by[k]||[]).push(+id);});
   for(const k in by){if(isDemo()){for(const id of by[k])await api(XK[k].path+id,{method:'DELETE'});}else await api('/bulk-delete',{method:'POST',body:{kind:k,ids:by[k]}});}}
@@ -986,7 +1010,7 @@ function selDraw(){if(!SEL.on)return;const vis=selCards(),keys=vis.map(c=>c.data
   vis.forEach(c=>c.classList.toggle('sel',SEL.set.has(c.dataset.sel+':'+c.dataset.id)));
   let b=$('#selbar');if(!b){b=document.createElement('div');b.id='selbar';document.body.appendChild(b);}
   const n=SEL.set.size,all=n&&n===vis.length;
-  const html=`<div class="selcount"><b>${n}</b> selected · ${vis.length} shown</div><div class="row"><button class="btn" id="selall">${all?'Clear all':`Select all (${vis.length})`}</button><button class="btn danger" id="seldel" ${n?'':'disabled'}>🗑 Delete (${n})</button></div><button class="btn block" id="seldone">Done</button>`;
+  const html=`<div class="selcount"><b>${n}</b> selected · ${vis.length} shown</div><div class="row"><button class="btn" id="selall">${all?'Clear all':`Select all (${vis.length})`}</button><button class="btn danger" id="seldel" ${n?'':'disabled'}>Delete (${n})</button></div><button class="btn block" id="seldone">Done</button>`;
   if(b.innerHTML!==html)b.innerHTML=html;
   $('#selall').onclick=()=>{if(all)SEL.set.clear();else keys.forEach(k=>SEL.set.add(k));selDraw();};
   $('#seldone').onclick=selStop;
@@ -1013,15 +1037,15 @@ new MutationObserver(gate).observe(document.body,{childList:true,subtree:true});
 async function peopleSheet(){
   let d;try{d=await api('/people');}catch(x){return toast(x.message);}
   const L=d.labels,mp=d.member_perms;
-  modal(`<h2>People & Permissions</h2>
+  modal(`<h2>People & permissions</h2>
    <div class="mini">Everyone signs in with their <b>name + PIN</b>. Admins can do everything. Members can do what’s switched on below.</div>
-   <div class="sec-h">👥 People (${d.people.length})</div>
+   <div class="sec-h">People (${d.people.length})</div>
    ${d.people.map(u=>`<div class="person" data-id="${u.id}"><div class="pmain"><b>${esc(u.name)}</b>${u.is_owner?'<span class="badge b-owner">Owner</span>':''}
      <div class="mini">${u.role==='admin'?'Admin – full access':'Member'}</div></div>
      ${u.is_owner?'':`<select class="prole" aria-label="Role for ${esc(u.name)}"><option value="member" ${u.role==='member'?'selected':''}>Member</option><option value="admin" ${u.role==='admin'?'selected':''}>Admin</option></select>
-     <div class="row pbtns"><button class="btn ppin">🔑 Reset PIN</button><button class="btn danger prm">Remove</button></div>`}</div>`).join('')}
-   <button class="btn primary block" id="addper" style="margin-top:10px">＋ Add Person</button>
-   <div class="sec-h" style="margin-top:20px">🔧 What members can do</div>
+     <div class="row pbtns"><button class="btn ppin">Reset PIN</button><button class="btn danger prm">Remove</button></div>`}</div>`).join('')}
+   <button class="btn primary block" id="addper" style="margin-top:10px">Add person</button>
+   <div class="sec-h" style="margin-top:20px">What members can do</div>
    <div class="mini">Members can always view and edit everything. These switches control adding and deleting.</div>
    ${Object.keys(L).map(k=>`<label class="toggle"><span>${esc(L[k])}</span><input type="checkbox" data-k="${k}" ${mp[k]?'checked':''}><i></i></label>`).join('')}
    <button class="btn block" id="x" style="margin-top:16px">Done</button>`);
@@ -1060,7 +1084,7 @@ function privacySheet(){
   if($('#delme'))$('#delme').onclick=deleteAccount;
 }
 async function credits(){const c=window.FF_CREDITS||await fetch('/photos/credits.json').then(r=>r.json()).catch(()=>({}));
-  modal(`<h2>Photo Credits</h2><p class="mini">Photos from Wikimedia Commons, used under their licenses (unmodified except resizing/cropping).</p>${Object.entries(c).map(([k,v])=>`<div class="item"><b style="text-transform:capitalize">${esc(k.replace('-',' '))}</b><div class="mini">${esc(v.author)} · ${esc(v.license)}</div><a href="${esc(v.page)}" target="_blank" rel="noopener" style="color:var(--yellow);word-break:break-all;font-size:14px">${esc(v.page)}</a></div>`).join('')}<button class="btn block" id="x">Close</button>`);$('#x').onclick=close;}
+  modal(`<h2>Photo credits</h2><p class="mini">Photos from Wikimedia Commons, used under their licenses (unmodified except resizing/cropping).</p>${Object.entries(c).map(([k,v])=>`<div class="item"><b style="text-transform:capitalize">${esc(k.replace('-',' '))}</b><div class="mini">${esc(v.author)} · ${esc(v.license)}</div><a href="${esc(v.page)}" target="_blank" rel="noopener" style="color:var(--yellow);word-break:break-all;font-size:14px">${esc(v.page)}</a></div>`).join('')}<button class="btn block" id="x">Close</button>`);$('#x').onclick=close;}
 new MutationObserver(()=>document.querySelectorAll('img').forEach(img=>{const src=img.getAttribute('src')||'';if(img.dataset.authdone||src.indexOf('/api/')<0||src.indexOf('/photo')<0)return;img.dataset.authdone='1';fetch(src,{headers:{'x-session':store.token||''},credentials:'include'}).then(r=>r.ok?r.blob():null).then(b=>{if(b)img.src=URL.createObjectURL(b);}).catch(()=>{});})).observe(document.body,{childList:true,subtree:true});
 try{if('serviceWorker' in navigator&&location.protocol!=='file:'&&!window.FF_STANDALONE&&!isNative())navigator.serviceWorker.register('/sw.js').catch(function(){});}catch(e){}
 bootNative();
