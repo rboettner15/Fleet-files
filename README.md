@@ -38,7 +38,18 @@ Open http://localhost:8080. Data lives in `data/fleet.db` (SQLite via sql.js). B
 - PINs are stored scrypt-hashed. 8 wrong tries for one name from one phone → 15-minute wait. Deletes no longer ask for the admin code.
 - Additive migration: new tables `users`, `sessions`, `settings`; nothing existing is changed.
 
-Five equipment items named `EXAMPLE – …` are seeded once on first start. Delete them: open item → Edit Details → Delete Equipment (admins).
+Five sample machines (Service Truck, Wheel Loader, Excavator, Diesel Generator, Dump Truck) are seeded once on first start. A database that already started keeps its existing rows. Delete samples: open the item → Edit Details → Delete Equipment (admins).
+
+## iOS app (Capacitor)
+The website at `/` is unchanged. The iOS project in `ios/` bundles `public/` inside the app and talks to the server for data. It does not load the live site in a WebView (`server.url` is not set). On a Mac, after `npm install`:
+
+```
+npx cap sync ios
+```
+
+Open `ios/App/App.xcworkspace` (or `App.xcodeproj` if CocoaPods has not been installed yet) in Xcode. Signing, a paid Apple Developer account, and App Store Connect submission are done there. The app id in `capacitor.config.json` is `com.fleetfiles.shop`.
+
+Native behavior that the website does not need: camera or photo library for machine and part photos, the share sheet, Safari view for manuals and supplier links, a 7:00 local reminder for open priority items, and last-fetched lists when the phone is offline.
 
 ## Install on a phone (needs an HTTPS URL)
 - iPhone: open the URL in **Safari** → Share button → **Add to Home Screen** → Add.
@@ -49,13 +60,13 @@ Five equipment items named `EXAMPLE – …` are seeded once on first start. Del
 `GET/POST /api/equipment`, `GET/PUT /api/equipment/:id`, `DELETE /api/equipment/:id` (admin or member with permission),
 `GET/POST /api/equipment/:id/notes`, `GET/POST /api/equipment/:id/service`, `GET /api/equipment/:id/photo`.
 `PUT /api/equipment/:id/photo` (`{photo: dataURL|null}`), `GET /api/parts` (all machine parts with their machine name/unit, used by the Parts page search), `GET/POST /api/equipment/:id/parts`, `GET/PUT/DELETE /api/parts/:id`, `GET /api/parts/:id/photo`.
-Parts fields: name, part_number, manufacturer, qty, reorder_level (LOW when qty ≤ reorder_level), bin, supplier, price, url, notes, photo. EXAMPLE parts are seeded once.
+Parts fields: name, part_number, manufacturer, qty, reorder_level (LOW when qty ≤ reorder_level), bin, supplier, price, url, notes, photo. Sample parts are seeded once on a new database.
 
 ## Parts page (shop parts, v7)
 The main screen has an **Equipment | Parts** switch under the header. The **Parts** page holds loose spare parts lying around the shop that aren't tied to a machine: name, part #, brand, category, qty on hand, low-stock level, location/bin, which machines it fits, supplier, notes, and a photo (resized on the phone and stored in the DB like equipment photos).
 - Filter chips by category and All / In stock / Low stock. Tap a part for big **− / +** quantity buttons; Edit to change details; Delete needs permission (admins by default).
 - The search bar on this page searches **any** part: shop parts plus every machine's parts (shown under "On Equipment" with the machine name and unit #). Tapping a machine part opens that machine's Parts tab with the part highlighted. The Equipment page search is equipment-only.
-- Stored in the new table `loose_parts` (`CREATE TABLE IF NOT EXISTS`). Four `EXAMPLE` shop parts are seeded once (flag file `fleet.db.loose-seeded`), so they don't come back after you delete them.
+- Stored in the new table `loose_parts` (`CREATE TABLE IF NOT EXISTS`). Four sample shop parts are seeded once (flag file `fleet.db.loose-seeded`), so they don't come back after you delete them.
 - API: `GET/POST /api/loose`, `GET/PUT/DELETE /api/loose/:id` (DELETE needs `x-admin-code`), `POST /api/loose/:id/qty` (`{delta:+1|-1}`), `GET /api/loose/:id/photo`.
 
 ## Priority page (v12)
@@ -141,5 +152,5 @@ Test images in `test/` were drawn with Python/Pillow for testing (not real photo
 - No automated backups — copy `data/fleet.db`.
 
 ## Demo mode
-- **In-app:** tap **▶ Try Demo** on the login screen. It loads the EXAMPLE data, and all changes stay in this browser's localStorage, so the server DB is never touched. Use **Reset demo** or **Exit** in the yellow banner.
+- **In-app:** tap **▶ Try Demo** on the login screen. It loads the sample shop records, and all changes stay in this browser's localStorage, so the server DB is never touched. Use **Reset demo** or **Exit** in the yellow banner. App Review can use Try Demo with no account.
 - **Standalone file:** `demo/FleetFiles-Demo.html` is a single offline file of about 1.65 MB that needs no server. Open it from Files, a chat attachment, or any computer. Rebuild it with `python3 build-demo.py`.

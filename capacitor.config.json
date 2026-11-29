@@ -1,0 +1,29 @@
+{
+  "appId": "com.fleetfiles.shop",
+  "appName": "Fleet Files",
+  "webDir": "public",
+  "backgroundColor": "#16191d",
+  "server": {
+    "androidScheme": "https",
+    "allowNavigation": ["fleet-files.onrender.com"]
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "backgroundColor": "#16191d",
+    "allowsLinkPreview": false,
+    "scrollEnabled": true
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": true,
+      "backgroundColor": "#16191d",
+      "showSpinner": false,
+      "launchShowDuration": 600
+    },
+    "StatusBar": {
+      "style": "LIGHT",
+      "backgroundColor": "#16191d",
+      "overlaysWebView": true
+    }
+  }
+}

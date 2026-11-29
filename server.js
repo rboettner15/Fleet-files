@@ -29,31 +29,31 @@ const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.jo
 
   if (!get('SELECT COUNT(*) c FROM equipment').c && !fs.existsSync(DB_FILE + '.seeded')) {
     const ex = [
-      ['EXAMPLE – Service Truck', 'EX-101', 'truck', 'Example Make', 'Example Model', 2019, 'EXAMPLE-VIN-0001', 84210, 'miles', 'in service', 'Main shop yard'],
-      ['EXAMPLE – Wheel Loader', 'EX-202', 'loader', 'Example Make', 'Example Model', 2015, 'EXAMPLE-SN-0002', 6120, 'hours', 'in shop', 'Shop bay 2'],
-      ['EXAMPLE – Excavator', 'EX-303', 'excavator', 'Example Make', 'Example Model', 2018, 'EXAMPLE-SN-0003', 4480, 'hours', 'in service', 'Back lot'],
-      ['EXAMPLE – Diesel Generator', 'EX-404', 'generator', 'Example Make', 'Example Model', 2020, 'EXAMPLE-SN-0004', 2310, 'hours', 'down', 'Job site'],
-      ['EXAMPLE – Dump Truck', 'EX-505', 'dump truck', 'Example Make', 'Example Model', 2017, 'EXAMPLE-VIN-0005', 152300, 'miles', 'in service', 'Main shop yard'],
+      ['Service Truck', '101', 'truck', 'Fleetline', 'Crew cab', 2019, 'VIN-0001', 84210, 'miles', 'in service', 'Main shop yard'],
+      ['Wheel Loader', '202', 'loader', 'Fleetline', 'Yard loader', 2015, 'SN-0002', 6120, 'hours', 'in shop', 'Shop bay 2'],
+      ['Excavator', '303', 'excavator', 'Fleetline', 'Mid excavator', 2018, 'SN-0003', 4480, 'hours', 'in service', 'Back lot'],
+      ['Diesel Generator', '404', 'generator', 'Fleetline', 'Tow plant', 2020, 'SN-0004', 2310, 'hours', 'down', 'Job site'],
+      ['Dump Truck', '505', 'dump truck', 'Fleetline', 'Tandem', 2017, 'VIN-0005', 152300, 'miles', 'in service', 'Main shop yard'],
     ];
     for (const e of ex) {
       const id = run('INSERT INTO equipment(name,unit,type,make,model,year,vin,meter,meter_unit,status,location,is_example,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?,?)', [...e, now(), now()]);
-      run('INSERT INTO notes(equipment_id,author,body,created_at) VALUES(?,?,?,?)', [id, 'Example User', 'This is an EXAMPLE note. Delete this equipment when you add real units.', now()]);
-      run('INSERT INTO service_records(equipment_id,date,meter,work_done,parts_used,cost,performed_by,created_at) VALUES(?,?,?,?,?,?,?,?)', [id, '2026-09-15', e[7], 'EXAMPLE: oil & filter change, grease all fittings', 'EXAMPLE: oil filter, 15W-40 oil', 185, 'Example Mechanic', now()]);
+      run('INSERT INTO notes(equipment_id,author,body,created_at) VALUES(?,?,?,?)', [id, 'Shop', 'Walk-around was clean. No leaks at the fittings.', now()]);
+      run('INSERT INTO service_records(equipment_id,date,meter,work_done,parts_used,cost,performed_by,created_at) VALUES(?,?,?,?,?,?,?,?)', [id, '2026-09-15', e[7], 'Oil and filter change, greased the fittings', 'Oil filter, 15W-40', 185, 'Shop mechanic', now()]);
     }
     fs.writeFileSync(DB_FILE + '.seeded', now());
   }
 
   if (!fs.existsSync(DB_FILE + '.parts-seeded')) {
     const P = {
-      truck: [['EXAMPLE Oil Filter', 'EX-OF-100', 'Example Brand', 2, 2, 'Shelf A1', 'Example Supplier', 12.5], ['EXAMPLE Air Filter', 'EX-AF-200', 'Example Brand', 4, 1, 'Shelf A2', 'Example Supplier', 34]],
-      'dump truck': [['EXAMPLE Fuel Filter', 'EX-FF-300', 'Example Brand', 1, 2, 'Shelf B1', 'Example Supplier', 28], ['EXAMPLE Brake Chamber', 'EX-BC-310', 'Example Brand', 2, 1, 'Bin B4', 'Example Supplier', 89.99], ['EXAMPLE Wiper Blade', 'EX-WB-320', 'Example Brand', 6, 2, 'Bin B5', 'Example Supplier', 15]],
-      loader: [['EXAMPLE Hydraulic Filter', 'EX-HF-400', 'Example Brand', 0, 1, 'Shelf C1', 'Example Supplier', 64], ['EXAMPLE Bucket Tooth', 'EX-BT-410', 'Example Brand', 8, 4, 'Yard rack', 'Example Supplier', 22]],
-      excavator: [['EXAMPLE Track Pin', 'EX-TP-500', 'Example Brand', 3, 2, 'Bin D2', 'Example Supplier', 45], ['EXAMPLE Engine Oil Filter', 'EX-OF-510', 'Example Brand', 5, 2, 'Shelf D1', 'Example Supplier', 18.75]],
-      generator: [['EXAMPLE Spin-on Oil Filter', 'EX-OF-600', 'Example Brand', 1, 1, 'Shelf E1', 'Example Supplier', 14], ['EXAMPLE Fan Belt', 'EX-FB-610', 'Example Brand', 2, 1, 'Peg wall E', 'Example Supplier', 26.4]],
+      truck: [['Oil Filter', 'FL-OF-100', 'Fleetline', 2, 2, 'Shelf A1', 'Shop counter', 12.5], ['Air Filter', 'FL-AF-200', 'Fleetline', 4, 1, 'Shelf A2', 'Shop counter', 34]],
+      'dump truck': [['Fuel Filter', 'FL-FF-300', 'Fleetline', 1, 2, 'Shelf B1', 'Shop counter', 28], ['Brake Chamber', 'FL-BC-310', 'Fleetline', 2, 1, 'Bin B4', 'Shop counter', 89.99], ['Wiper Blade', 'FL-WB-320', 'Fleetline', 6, 2, 'Bin B5', 'Shop counter', 15]],
+      loader: [['Hydraulic Filter', 'FL-HF-400', 'Fleetline', 0, 1, 'Shelf C1', 'Shop counter', 64], ['Bucket Tooth', 'FL-BT-410', 'Fleetline', 8, 4, 'Yard rack', 'Shop counter', 22]],
+      excavator: [['Track Pin', 'FL-TP-500', 'Fleetline', 3, 2, 'Bin D2', 'Shop counter', 45], ['Engine Oil Filter', 'FL-OF-510', 'Fleetline', 5, 2, 'Shelf D1', 'Shop counter', 18.75]],
+      generator: [['Spin-on Oil Filter', 'FL-OF-600', 'Fleetline', 1, 1, 'Shelf E1', 'Shop counter', 14], ['Fan Belt', 'FL-FB-610', 'Fleetline', 2, 1, 'Peg wall E', 'Shop counter', 26.4]],
     };
     for (const e of all('SELECT id,type FROM equipment WHERE is_example=1'))
       for (const p of (P[e.type] || [])) {
-        db.run('INSERT INTO parts_v2(equipment_id,name,part_number,manufacturer,qty,reorder_level,bin,supplier,price,notes,is_example,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?)', [e.id, ...p, 'EXAMPLE part – delete when you add real parts.', now(), now()]);
+        db.run('INSERT INTO parts_v2(equipment_id,name,part_number,manufacturer,qty,reorder_level,bin,supplier,price,notes,is_example,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?)', [e.id, ...p, 'Stocked for this machine. Reorder at the low mark.', now(), now()]);
       }
     save(); fs.writeFileSync(DB_FILE + '.parts-seeded', now());
   }
@@ -70,7 +70,7 @@ const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.jo
   if (!fs.existsSync(DB_FILE + '.procedures-seeded')) {
     const items = ['Walk-around: no leaks, damage, or loose parts', 'Engine oil level OK', 'Coolant level OK', 'Hydraulic / fuel levels OK', 'Tires / tracks and wheels OK', 'Lights, horn, and backup alarm work', 'Brakes and steering work', 'Seat belt, mirrors, and fire extinguisher OK'];
     for (const e of all('SELECT id FROM equipment WHERE is_example=1'))
-      db.run('INSERT INTO checklists(equipment_id,name,items,is_example,created_at,updated_at) VALUES(?,?,?,1,?,?)', [e.id, 'EXAMPLE – Daily Pre-Op Inspection', JSON.stringify(items), now(), now()]);
+      db.run('INSERT INTO checklists(equipment_id,name,items,is_example,created_at,updated_at) VALUES(?,?,?,1,?,?)', [e.id, 'Daily Pre-Op Inspection', JSON.stringify(items), now(), now()]);
     save(); fs.writeFileSync(DB_FILE + '.procedures-seeded', now());
   }
 
@@ -78,11 +78,11 @@ const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.jo
   db.exec(`CREATE TABLE IF NOT EXISTS loose_parts(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, part_number TEXT, manufacturer TEXT, category TEXT, qty REAL, reorder_level REAL, bin TEXT, fits TEXT, supplier TEXT, notes TEXT, photo TEXT, is_example INTEGER DEFAULT 0, created_at TEXT, updated_at TEXT);`);
   if (!fs.existsSync(DB_FILE + '.loose-seeded')) {
     for (const p of [
-      ['EXAMPLE Grease Cartridge', 'EX-GR-14', 'Example Brand', 'Fluids', 12, 6, 'Shelf F1', 'Most machines', 'Example Supplier'],
-      ['EXAMPLE V-Belt', 'EX-VB-A42', 'Example Brand', 'Belts', 1, 2, 'Peg wall B', 'Generators, compressors', 'Example Supplier'],
-      ['EXAMPLE Hydraulic Hose 1/2" x 36"', 'EX-HH-0836', 'Example Brand', 'Hydraulic', 3, 1, 'Hose rack', 'Loader, excavator', 'Example Supplier'],
-      ['EXAMPLE Grade 8 Bolt Kit', 'EX-BK-G8', 'Example Brand', 'Hardware', 0, 1, 'Bin H3', '', 'Example Supplier'],
-    ]) db.run('INSERT INTO loose_parts(name,part_number,manufacturer,category,qty,reorder_level,bin,fits,supplier,notes,is_example,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?)', [...p, 'EXAMPLE part – delete when you add real parts.', now(), now()]);
+      ['Grease Cartridge', 'FL-GR-14', 'Fleetline', 'Fluids', 12, 6, 'Shelf F1', 'Most machines', 'Shop counter'],
+      ['V-Belt', 'FL-VB-A42', 'Fleetline', 'Belts', 1, 2, 'Peg wall B', 'Generators, compressors', 'Shop counter'],
+      ['Hydraulic Hose 1/2" x 36"', 'FL-HH-0836', 'Fleetline', 'Hydraulic', 3, 1, 'Hose rack', 'Loader, excavator', 'Shop counter'],
+      ['Grade 8 Bolt Kit', 'FL-BK-G8', 'Fleetline', 'Hardware', 0, 1, 'Bin H3', '', 'Shop counter'],
+    ]) db.run('INSERT INTO loose_parts(name,part_number,manufacturer,category,qty,reorder_level,bin,fits,supplier,notes,is_example,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?)', [...p, 'On the shop shelf. Reorder at the low mark.', now(), now()]);
     save(); fs.writeFileSync(DB_FILE + '.loose-seeded', now());
   }
 

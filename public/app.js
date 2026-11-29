@@ -22,10 +22,10 @@ function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeou
 
 // ---------- DEMO MODE (all data local to this device) ----------
 const DEMO_KEY='ff_demo_db';
-const DEMO_LOOSE=[{name:'EXAMPLE Grease Cartridge',part_number:'EX-GR-14',manufacturer:'Example Brand',category:'Fluids',qty:12,reorder_level:6,bin:'Shelf F1',fits:'Most machines',supplier:'Example Supplier'},
- {name:'EXAMPLE V-Belt',part_number:'EX-VB-A42',manufacturer:'Example Brand',category:'Belts',qty:1,reorder_level:2,bin:'Peg wall B',fits:'Generators, compressors',supplier:'Example Supplier'},
- {name:'EXAMPLE Hydraulic Hose 1/2" x 36"',part_number:'EX-HH-0836',manufacturer:'Example Brand',category:'Hydraulic',qty:3,reorder_level:1,bin:'Hose rack',fits:'Loader, excavator',supplier:'Example Supplier'},
- {name:'EXAMPLE Grade 8 Bolt Kit',part_number:'EX-BK-G8',manufacturer:'Example Brand',category:'Hardware',qty:0,reorder_level:1,bin:'Bin H3',fits:null,supplier:'Example Supplier'}];
+const DEMO_LOOSE=[{name:'Grease Cartridge',part_number:'FL-GR-14',manufacturer:'Fleetline',category:'Fluids',qty:12,reorder_level:6,bin:'Shelf F1',fits:'Most machines',supplier:'Shop counter'},
+ {name:'V-Belt',part_number:'FL-VB-A42',manufacturer:'Fleetline',category:'Belts',qty:1,reorder_level:2,bin:'Peg wall B',fits:'Generators, compressors',supplier:'Shop counter'},
+ {name:'Hydraulic Hose 1/2" x 36"',part_number:'FL-HH-0836',manufacturer:'Fleetline',category:'Hydraulic',qty:3,reorder_level:1,bin:'Hose rack',fits:'Loader, excavator',supplier:'Shop counter'},
+ {name:'Grade 8 Bolt Kit',part_number:'FL-BK-G8',manufacturer:'Fleetline',category:'Hardware',qty:0,reorder_level:1,bin:'Bin H3',fits:null,supplier:'Shop counter'}];
 const DEMO_CHECK=['Walk-around: no leaks, damage, or loose parts','Engine oil level OK','Coolant level OK','Hydraulic / fuel levels OK','Tires / tracks and wheels OK','Lights, horn, and backup alarm work','Brakes and steering work','Seat belt, mirrors, and fire extinguisher OK'];
 const isDemo=()=>LS.ff_demo==='1'||!!window.FF_STANDALONE;
 async function demoSeed(){return window.FF_SEED?JSON.parse(JSON.stringify(window.FF_SEED)):fetch('/demo-seed.json').then(r=>r.json());}
@@ -39,7 +39,7 @@ async function demoApi(path,opt){
   const lastSvc=id=>d.service.filter(s=>s.equipment_id===id).map(s=>s.date).sort().pop()||null;
   const low=p=>p.qty!=null&&p.reorder_level!=null&&Number(p.qty)<=Number(p.reorder_level);
   let x;
-  if(!d.checklists){d.checklists=[];d.inspections=[];d.equipment.filter(e=>e.is_example).forEach(e=>d.checklists.push({id:nid(),equipment_id:e.id,name:'EXAMPLE – Daily Pre-Op Inspection',items:DEMO_CHECK.slice(),is_example:1,created_at:now,updated_at:now}));demoSave(d);}
+  if(!d.checklists){d.checklists=[];d.inspections=[];d.equipment.filter(e=>e.is_example).forEach(e=>d.checklists.push({id:nid(),equipment_id:e.id,name:'Daily Pre-Op Inspection',items:DEMO_CHECK.slice(),is_example:1,created_at:now,updated_at:now}));demoSave(d);}
   if(path==='/check')return{ok:true};
   if(m==='DELETE'&&(x=path.match(/^\/(notes|service|inspections)\/(\d+)$/))){const k=x[1],id=+x[2];d[k]=(d[k]||[]).filter(r=>r.id!==id);demoSave(d);return{ok:true};}
   if(path==='/me')return DEMO_ME;
@@ -60,7 +60,7 @@ async function demoApi(path,opt){
     if(!u)throw new Error('Not found');
     if(m==='DELETE'){if(u.is_owner)throw new Error('The owner can’t be removed');if(u.role==='admin'&&na()<=1)throw new Error('You need at least one admin');d.people=d.people.filter(p=>p!==u);demoSave(d);return{ok:true};}
     if(b.role&&b.role!==u.role){if(u.role==='admin'&&na()<=1)throw new Error('You need at least one admin');u.role=b.role;}demoSave(d);return{ok:true};}
-  if(!d.loose){d.loose=DEMO_LOOSE.map(p=>({...p,id:nid(),notes:'EXAMPLE part – delete when you add real parts.',photo:null,is_example:1,created_at:now,updated_at:now}));demoSave(d);}
+  if(!d.loose){d.loose=DEMO_LOOSE.map(p=>({...p,id:nid(),notes:'On the shop shelf. Reorder at the low mark.',photo:null,is_example:1,created_at:now,updated_at:now}));demoSave(d);}
   if(!d.lists){d.lists={type:TYPES.slice(),category:CATS.slice()};
     const seen=(k,v)=>{if(v&&!d.lists[k].some(o=>o.toLowerCase()===String(v).toLowerCase()))d.lists[k].push(v);};
     d.equipment.forEach(e=>seen('type',e.type));(d.loose||[]).forEach(p=>seen('category',p.category));demoSave(d);}
@@ -163,7 +163,7 @@ function demoBanner(){let bn=$('#demobar');if(!isDemo()){if(bn)bn.remove();retur
   if(!bn){bn=document.createElement('div');bn.id='demobar';$('#top').after(bn);}
   bn.innerHTML=`<span>DEMO MODE · ${LS.persistent?'saved on this device only':'changes not saved (preview mode)'}</span><button id="dreset">Reset demo</button>${window.FF_STANDALONE?'':'<button id="dexit">Exit</button>'}`;
   $('#dreset').onclick=resetDemo;if($('#dexit'))$('#dexit').onclick=exitDemo;}
-function resetDemo(){modal(`<h2>Reset demo?</h2><p>All demo changes on this device will be erased and the EXAMPLE data restored.</p><div class="row" style="margin-top:12px"><button class="btn" id="x">Cancel</button><button class="btn danger" id="y">Reset Demo</button></div>`);
+function resetDemo(){modal(`<h2>Reset demo?</h2><p>All demo changes on this device will be erased and the sample shop records restored.</p><div class="row" style="margin-top:12px"><button class="btn" id="x">Cancel</button><button class="btn danger" id="y">Reset Demo</button></div>`);
   $('#x').onclick=close;$('#y').onclick=async()=>{await demoReset();close();toast('Demo reset');location.hash='';route();};}
 function exitDemo(){LS.removeItem('ff_demo');close();demoBanner();location.hash='';route();}
 async function startDemo(){LS.ff_demo='1';if(!store.name)store.name='Demo User';await demoDb();route();}
@@ -311,7 +311,7 @@ function draw(){
     <div class="thumb"><img loading="lazy" src="${e.photo_src?e.photo_src:e.has_photo?photoPath('equipment',e.id,e.updated_at):typeImg(e.type)}" alt="" onerror="this.src='${typeImg(e.type)}'"></div>
     <div class="main"><div class="name">${esc(e.name)}</div>
      <div class="sub">${esc([e.unit&&('#'+e.unit),e.year,e.make,e.model].filter(Boolean).join(' · '))}</div>
-     <div class="sub"><span class="badge b-${sc(e.status)}">${esc(e.status)}</span>${e.is_example?'<span class="badge b-ex">Example</span>':''}${e.low_parts?`<span class="badge b-low">${e.low_parts} low part${e.low_parts>1?'s':''}</span>`:''}</div>
+     <div class="sub"><span class="badge b-${sc(e.status)}">${esc(e.status)}</span>${/example/i.test(e.name||'')?'<span class="badge b-ex">Example</span>':''}${e.low_parts?`<span class="badge b-low">${e.low_parts} low part${e.low_parts>1?'s':''}</span>`:''}</div>
      <div class="sub">🔧 Last service: ${fmtDate(e.last_service)}</div></div></button>`).join('')
    :`<div class="empty">${cache.length?'No equipment matches.':'No equipment yet. Tap “Add Equipment”.'}</div>`;
 }
@@ -323,7 +323,7 @@ async function detail(id){
   header(e.unit?'#'+e.unit:'Equipment',true);
   const kv=(k,v)=>`<div class="kv"><b>${k}</b><span>${esc(v??'—')||'—'}</span></div>`;
   app.innerHTML=`<button class="hero-wrap" id="heroBtn" aria-label="Change photo"><img class="hero" src="${e.photo||typeImg(e.type)}" alt=""><span class="hero-cta">📷 ${e.photo?'Change Photo':'Add Photo'}</span>${e.photo?'':'<span class="hero-def">Stock photo – tap to add this unit’s photo</span>'}</button>
-   ${e.is_example?'<div class="item" style="border:2px solid #5b4bd6"><b>Sample unit.</b> It is a complete record you can edit. Admins can delete it when the real machine is added.</div>':''}
+   ${/example/i.test(e.name||'')?'<div class="item" style="border:2px solid #5b4bd6"><b>Sample unit.</b> It is a complete record you can edit. Admins can delete it when the real machine is added.</div>':''}
    <h2 style="margin:4px 0">${esc(e.name)}</h2>
    <div style="margin-bottom:10px"><span class="badge b-${sc(e.status)}">${esc(e.status)}</span> <span class="mini">· Last service ${fmtDate(e.last_service)}</span></div>
    <div class="row strow" style="margin-bottom:10px">${LISTS.status.map(s=>`<button class="btn ${e.status===s?'primary':''}" data-s="${esc(s)}" style="padding:0 6px;font-size:14px">${esc(s)}</button>`).join('')}</div>
@@ -693,7 +693,7 @@ function drawLoose(){
    (rows.length?rows.map(p=>`<button class="pcard lp ${isLow(p)?'low':''}" data-sel="loose" data-id="${p.id}">${X('loose',p.id,p.name)}<div class="thumb">${thumb(p)}</div>
     <div class="main"><div class="name">${esc(p.name)}</div>
      <div class="sub">${esc([p.part_number&&('#'+p.part_number),p.manufacturer].filter(Boolean).join(' · '))}</div>
-     <div class="sub">${p.category?`<span class="badge b-cat">${esc(p.category)}</span>`:''}${p.stock?`<span class="badge b-stk">${esc(p.stock)}</span>`:''}${p.is_example?'<span class="badge b-ex">Example</span>':''}${p.bin?' 📍 '+esc(p.bin):''}</div></div>
+     <div class="sub">${p.category?`<span class="badge b-cat">${esc(p.category)}</span>`:''}${p.stock?`<span class="badge b-stk">${esc(p.stock)}</span>`:''}${/example/i.test(p.name||'')?'<span class="badge b-ex">Example</span>':''}${p.bin?' 📍 '+esc(p.bin):''}</div></div>
     <div class="qty"><b>${p.qty??'–'}</b><span>on hand</span>${isLow(p)?'<em>LOW</em>':''}</div></button>`).join('')
    :`<div class="empty">${loose.length?'No shop parts match.':'No shop parts yet. Tap “Add Part”.'}</div>`);
   if(q){const mp=machParts.filter(p=>partHit(p,q)).slice(0,50);
@@ -710,7 +710,7 @@ async function looseView(id){
   let p;try{p=await api('/loose/'+id);}catch(x){return toast(x.message);}
   const kv=(k,v)=>v==null||v===''?'':`<div class="kv"><b>${k}</b><span>${v}</span></div>`;
   modal(`${p.photo?`<img class="hero" src="${p.photo}" alt="" style="max-height:220px">`:''}
-   <h2>${esc(p.name)}</h2>${p.is_example?'<div class="mini">EXAMPLE part – delete it when you add real parts.</div>':''}
+   <h2>${esc(p.name)}</h2>${/example/i.test(p.name||'')?'<div class="mini">Sample part. An admin can delete it.</div>':''}
    <div id="lowb">${isLow(p)?'<div class="lowbar">⚠ Low stock – at or below reorder level</div>':''}</div>
    <div class="qtybox"><button class="btn qbtn" id="qm" aria-label="One less">−</button><div><b id="qv">${p.qty??0}</b><span>on hand</span></div><button class="btn qbtn" id="qp" aria-label="One more">＋</button></div>
    <div class="grid" style="margin-top:8px">${kv('Part #',esc(p.part_number))}${kv('Brand',esc(p.manufacturer))}${kv('Category',esc(p.category))}${kv('Stock',esc(effStock(p))+(p.stock?'':' (auto)'))}${kv('Reorder at',esc(p.reorder_level))}${kv('Location / bin',esc(p.bin))}${kv('Supplier',esc(p.supplier))}</div>
