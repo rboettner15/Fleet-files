@@ -17,6 +17,7 @@ Open http://localhost:8080. Data lives in `data/fleet.db` (SQLite via sql.js). B
 | ~~Admin code~~ – **no longer used (v11)**, safe to delete | `FLEET_ADMIN_CODE` | – |
 | Port | `PORT` | `8080` |
 | Support email shown in the app and on `/support` | `FLEET_SUPPORT_EMAIL` | none until set |
+| Privacy policy contact | `PRIVACY_CONTACT_EMAIL` | `rboettner15@gmail.com` |
 | Database file | `DB_FILE` | `data/fleet.db` |
 
 **Set `FLEET_OWNER_PIN` before real use.**
@@ -50,6 +51,11 @@ npx cap sync ios
 Open `ios/App/App.xcworkspace` (or `App.xcodeproj` if CocoaPods has not been installed yet) in Xcode. Signing, a paid Apple Developer account, and App Store Connect submission are done there. The app id in `capacitor.config.json` is `com.fleetfiles.shop`.
 
 Native behavior that the website does not need: camera or photo library for machine and part photos, the share sheet, Safari view for manuals and supplier links, a 7:00 local reminder for open priority items, and last-fetched lists when the phone is offline.
+
+## Privacy (App Store)
+- Public privacy policy: `/privacy` (also `/privacy.html`, `/privacy-policy`). It is served from `legal/privacy.html` with no sign-in. Set `PRIVACY_CONTACT_EMAIL` to change the contact address (default rboettner15@gmail.com).
+- In the app: a privacy notice and link on the login screen, a Settings → 🔒 Privacy & Data sheet, Delete My Account (`POST /api/me/delete` with `{pin}`; the name is removed from records they wrote and shop equipment stays), and a notice under photo/file pickers.
+- App Store Connect answers, the iOS wrapper keys, and the privacy manifest are in `docs/app-store-privacy.md` and `ios-privacy/PrivacyInfo.xcprivacy`.
 
 ## Install on a phone (needs an HTTPS URL)
 - iPhone: open the URL in **Safari** → Share button → **Add to Home Screen** → Add.

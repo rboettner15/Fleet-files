@@ -18,6 +18,10 @@ const fmtDate=d=>d?new Date(d.length===10?d+'T12:00:00':d).toLocaleDateString(un
 const fmtTime=d=>new Date(d).toLocaleString(undefined,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});
 // status color follows the list role (so renaming keeps the color); custom statuses are blue
 const sc=s=>{const r=((LISTS.roles||{}).status||{})[s];return r==='ok'?'in-service':r==='shop'?'in-shop':r==='down'?'down':'custom';};
+// ---------- Privacy (App Store 5.1.1) ----------
+const PRIVACY_URL=(location.protocol==='http:'||location.protocol==='https:')&&!window.FF_STANDALONE?'/privacy':'https://fleet-files.onrender.com/privacy';
+const PRIVACY_LINK=t=>`<a href="${PRIVACY_URL}" target="_blank" rel="noopener" style="color:var(--yellow)">${t||'Privacy Policy'}</a>`;
+const UPLOAD_NOTE='<div class="mini upnote" style="margin-top:6px">Photos and files you add are saved to your shop’s records and can be seen by everyone in your shop.</div>';
 function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(t._t);t._t=setTimeout(()=>t.hidden=true,2200);}
 
 // ---------- DEMO MODE (all data local to this device) ----------
@@ -262,7 +266,8 @@ function login(){
   <label for="c">PIN</label><input id="c" type="password" inputmode="numeric" autocomplete="current-password">
   <div class="err" id="e"></div>  <button class="btn primary block" id="go" style="margin-top:6px">Open Fleet Files</button>
   <button class="btn block demo-btn" id="demo" style="margin-top:12px">▶ Try Demo</button><div class="mini" style="margin-top:6px">Demo uses example data only and saves nothing to the company database. App Review can use Try Demo with no account.</div>
-  <button class="btn block" id="sup" style="margin-top:12px">Support</button></div>`;
+  <button class="btn block" id="sup" style="margin-top:12px">Support</button>
+  <p class="mini privacy-note" style="margin-top:18px">Fleet Files saves your name, your shop’s records, photos and files to run the app. No ads. No tracking. ${PRIVACY_LINK()}</p></div>`;
   $('#demo').onclick=startDemo;
   $('#sup').onclick=()=>supportSheet();
   const go=async()=>{const c=$('#c').value.trim(),n=$('#n').value.trim();
@@ -394,7 +399,7 @@ function editForm(e){
    <label>Location</label><input id="f_location" value="${esc(e.location)}" placeholder="e.g. Shop bay 1">
    <label>Photo</label><img id="pv" class="hero" style="max-height:160px;${photo?'':'display:none'}" src="${photo||''}">
    <div class="row"><label class="btn" style="margin:0;color:var(--text)">📷 ${photo?'Change':'Add'} Photo<input id="f_photo" type="file" accept="image/*" hidden></label>
-   <button class="btn" id="rmp" ${photo?'':'hidden'}>Remove</button></div>
+   <button class="btn" id="rmp" ${photo?'':'hidden'}>Remove</button></div>${UPLOAD_NOTE}
    <div class="row" style="margin-top:18px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save</button></div>
    ${isNew?'':'<button class="btn danger block" data-perm="eq_delete" id="del" style="margin-top:22px">🗑 Delete Equipment</button>'}`);
   watchPhoto($('#f_photo'),async p=>{photo=p;$('#pv').src=photo;$('#pv').style.display='';$('#rmp').hidden=false;});
@@ -413,6 +418,7 @@ function settings(){
    ${isAdmin()?'<button class="btn primary block" id="ppl" style="margin-top:12px">People & Permissions</button>':''}
    <button class="btn block" id="sup" style="margin-top:10px">Support</button>
    <button class="btn block" id="lo" style="margin-top:10px">Sign Out</button>
+   <button class="btn block" id="pv" style="margin-top:10px">🔒 Privacy &amp; Data</button>
    <button class="btn block" id="cr" style="margin-top:10px">Photo Credits</button>
    ${install}
    <button class="btn danger block" id="delacc" style="margin-top:22px">Delete Account</button>
@@ -420,6 +426,7 @@ function settings(){
   if($('#ppl'))$('#ppl').onclick=peopleSheet;
   $('#sup').onclick=()=>supportSheet();
   $('#cr').onclick=credits;
+  $('#pv').onclick=privacySheet;
   $('#delacc').onclick=()=>deleteAccount();
   if(isDemo()){$('#lo').textContent=window.FF_STANDALONE?'Reset Demo':'Exit Demo';$('#lo').onclick=()=>window.FF_STANDALONE?resetDemo():exitDemo();}else
   $('#lo').onclick=async()=>{try{await api('/logout',{method:'POST'});}catch(e){}signOutLocal();};
@@ -461,7 +468,7 @@ async function supportSheet(){
 function photoSheet(e){
   modal(`<h2>Equipment Photo</h2><div class="mini">${esc(e.name)}</div>
    <img class="hero" style="margin-top:10px;max-height:200px" src="${e.photo||typeImg(e.type)}" alt="">
-   <label class="btn primary block" style="margin:10px 0 0;color:#111">📷 Take or Choose Photo<input id="ph" type="file" accept="image/*" hidden></label>
+   <label class="btn primary block" style="margin:10px 0 0;color:#111">📷 Take or Choose Photo<input id="ph" type="file" accept="image/*" hidden></label>${UPLOAD_NOTE}
    <div class="mini" style="text-align:center;margin:6px 0">On iPhone you can take a new photo or pick one from your library.</div>
    ${e.photo?'<button class="btn block" id="rm">Remove Photo (use stock photo)</button>':''}
    <button class="btn block" id="x" style="margin-top:10px">Cancel</button>`);
@@ -520,7 +527,7 @@ function partForm(e,p){
    ${f('url','Supplier link (optional)','url','placeholder="https://…" autocapitalize="off"')}
    <label for="p_notes">Notes</label><textarea id="p_notes">${esc(p.notes)}</textarea>
    <label>Photo (optional)</label><img id="ppv" class="hero" style="max-height:160px;${photo?'':'display:none'}" src="${photo||''}">
-   <div class="row"><label class="btn" style="margin:0;color:var(--text)">📷 ${photo?'Change':'Add'} Photo<input id="p_photo" type="file" accept="image/*" hidden></label><button class="btn" id="prm" ${photo?'':'hidden'}>Remove</button></div>
+   <div class="row"><label class="btn" style="margin:0;color:var(--text)">📷 ${photo?'Change':'Add'} Photo<input id="p_photo" type="file" accept="image/*" hidden></label><button class="btn" id="prm" ${photo?'':'hidden'}>Remove</button></div>${UPLOAD_NOTE}
    <div class="row" style="margin-top:18px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save Part</button></div>
    ${isNew?'':'<button class="btn danger block" data-perm="parts_delete" id="del" style="margin-top:22px">🗑 Delete Part</button>'}`);
   watchPhoto($('#p_photo'),async p2=>{photo=p2;$('#ppv').src=photo;$('#ppv').style.display='';$('#prm').hidden=false;});
@@ -554,6 +561,7 @@ async function procTab(e){
    <div class="sec-h" style="margin-top:26px">📘 Manuals &amp; Documents</div>
    <div id="dl"><div class="empty">Loading…</div></div>
    <label class="btn primary block" data-perm="records_add" id="upl" style="color:#111">Upload Manual / Document<input id="docf" type="file" accept=".pdf,image/*,.doc,.docx,.xls,.xlsx,.txt,.csv,.ppt,.pptx" hidden></label>
+   ${UPLOAD_NOTE}
    ${isDemo()?'<div class="mini" style="margin-top:6px">Demo stores the file on this device only (max 1.2 MB). The shop app allows 25 MB.</div>':''}`;
   $('#addc').onclick=()=>checklistForm(e);
   if($('#docf'))$('#docf').onchange=ev=>{const f=ev.target.files[0];ev.target.value='';if(f)uploadForm(e,f);};
@@ -735,7 +743,7 @@ function looseForm(p){
    ${f('supplier','Supplier')}
    <label for="l_notes">Notes</label><textarea id="l_notes">${esc(p.notes)}</textarea>
    <label>Photo (optional)</label><img id="lpv" class="hero" style="max-height:160px;${photo?'':'display:none'}" src="${photo||''}">
-   <div class="row"><label class="btn" style="margin:0;color:var(--text)">📷 ${photo?'Change':'Add'} Photo<input id="l_photo" type="file" accept="image/*" hidden></label><button class="btn" id="lrm" ${photo?'':'hidden'}>Remove</button></div>
+   <div class="row"><label class="btn" style="margin:0;color:var(--text)">📷 ${photo?'Change':'Add'} Photo<input id="l_photo" type="file" accept="image/*" hidden></label><button class="btn" id="lrm" ${photo?'':'hidden'}>Remove</button></div>${UPLOAD_NOTE}
    <div class="row" style="margin-top:18px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save Part</button></div>
    ${isNew?'':'<button class="btn danger block" data-perm="parts_delete" id="del" style="margin-top:22px">🗑 Delete Part</button>'}`);
   watchPhoto($('#l_photo'),async p2=>{photo=p2;$('#lpv').src=photo;$('#lpv').style.display='';$('#lrm').hidden=false;});
@@ -1019,6 +1027,20 @@ function personForm(u){
   $('#s').onclick=async()=>{const pin=$('#pp').value.trim();if(!/^\d{4,8}$/.test(pin))return $('#er').textContent='PIN must be 4–8 numbers.';
     try{if(u)await api('/people/'+u.id,{method:'PUT',body:{pin}});else{const name=$('#pn').value.trim();if(!name)return $('#er').textContent='Enter a name.';await api('/people',{method:'POST',body:{name,pin,role:$('#pr').value}});}
       toast(u?'PIN reset':'Person added');peopleSheet();}catch(x){$('#er').textContent=x.message;}};
+}
+function privacySheet(){
+  const demo=isDemo();
+  modal(`<h2>Privacy &amp; Data</h2>
+   <p class="mini">What Fleet Files stores to run the app:</p>
+   <div class="item"><b>Your account</b><div class="mini">Your name, your role, and your PIN (saved only as a scrambled hash, never the PIN itself).</div></div>
+   <div class="item"><b>Your shop’s records</b><div class="mini">Equipment, service records, notes, parts, checklists, inspections, to-dos and priority items, with the name of who added them.</div></div>
+   <div class="item"><b>Photos and files</b><div class="mini">Photos and documents you add. Everyone in your shop can see them.</div></div>
+   <p class="mini" style="margin-top:12px">No ads, no tracking, no analytics. We don’t collect your location, contacts, email or phone number, and we don’t sell your information. Data is sent over an encrypted connection.${demo?' In demo mode everything stays on this phone.':' Delete My Account removes your sign-in. Your name is taken off notes and records you wrote. Equipment, parts, and shop history stay.'}</p>
+   <a class="btn block" href="${PRIVACY_URL}" target="_blank" rel="noopener" style="margin-top:10px;text-align:center;text-decoration:none;color:var(--text)">Read the Privacy Policy</a>
+   ${demo?'':'<button class="btn block" id="delme" style="margin-top:10px;color:var(--red)">Delete My Account</button>'}
+   <button class="btn block" id="x" style="margin-top:10px">Close</button>`);
+  $('#x').onclick=close;
+  if($('#delme'))$('#delme').onclick=deleteAccount;
 }
 async function credits(){const c=window.FF_CREDITS||await fetch('/photos/credits.json').then(r=>r.json()).catch(()=>({}));
   modal(`<h2>Photo Credits</h2><p class="mini">Photos from Wikimedia Commons, used under their licenses (unmodified except resizing/cropping).</p>${Object.entries(c).map(([k,v])=>`<div class="item"><b style="text-transform:capitalize">${esc(k.replace('-',' '))}</b><div class="mini">${esc(v.author)} · ${esc(v.license)}</div><a href="${esc(v.page)}" target="_blank" rel="noopener" style="color:var(--yellow);word-break:break-all;font-size:14px">${esc(v.page)}</a></div>`).join('')}<button class="btn block" id="x">Close</button>`);$('#x').onclick=close;}

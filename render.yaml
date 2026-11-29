@@ -19,3 +19,7 @@ services:
         sync: false
       - key: FLEET_SUPPORT_EMAIL
         sync: false
+      - key: FLEET_OWNER_PIN
+        sync: false
+      - key: PRIVACY_CONTACT_EMAIL
+        sync: false

@@ -189,6 +189,10 @@ const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.jo
     }
     next();
   });
+  // Privacy policy (public, no sign-in). Contact email comes from PRIVACY_CONTACT_EMAIL.
+  const PRIVACY_CONTACT = String(process.env.PRIVACY_CONTACT_EMAIL || 'rboettner15@gmail.com').trim();
+  const privacyHtml = () => fs.readFileSync(path.join(__dirname, 'legal', 'privacy.html'), 'utf8').split('{{CONTACT_EMAIL}}').join(PRIVACY_CONTACT.replace(/[&<>"']/g, ''));
+  app.get(['/privacy', '/privacy.html', '/privacy-policy'], (req, res) => { res.set('Cache-Control', 'no-cache'); res.type('html').send(privacyHtml()); });
   app.use(express.static(path.join(__dirname, 'public'), { setHeaders: (res, p) => { if (p.endsWith('sw.js')) res.set('Cache-Control', 'no-cache'); } }));
   app.get('/api/config', (req, res) => res.json({ support_email: supportEmail() || null }));
   app.post('/api/support', (req, res) => {
