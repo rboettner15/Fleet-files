@@ -1,4 +1,7 @@
 node_modules
+ios
+android
+.capacitor
 data
 *.log
 *.pid

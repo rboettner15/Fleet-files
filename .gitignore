@@ -6,4 +6,9 @@ screenshots
 test
 demo/.static.html
 DEPLOY_CODES.txt
+ios/App/Pods
+ios/App/build
+ios/DerivedData
+*.xcuserstate
+.capacitor
 .git

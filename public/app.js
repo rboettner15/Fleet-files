@@ -44,6 +44,12 @@ async function demoApi(path,opt){
   if(m==='DELETE'&&(x=path.match(/^\/(notes|service|inspections)\/(\d+)$/))){const k=x[1],id=+x[2];d[k]=(d[k]||[]).filter(r=>r.id!==id);demoSave(d);return{ok:true};}
   if(path==='/me')return DEMO_ME;
   if(path==='/logout')return{ok:true};
+  if(path==='/config')return{support_email:null};
+  if(path==='/support'||path.startsWith('/support/')){if(!d.support)d.support=[];
+    if(m==='GET')return{requests:d.support.slice().reverse()};
+    if(m==='DELETE'){const id=+path.split('/')[2];d.support=d.support.filter(r=>r.id!==id);demoSave(d);return{ok:true};}
+    const message=String(b.message||'').trim();if(message.length<2)throw new Error('Enter a message');
+    d.support.push({id:nid(),name:String(b.name||'').trim()||null,contact:String(b.contact||'').trim()||null,message:message.slice(0,2000),created_at:now});demoSave(d);return{ok:true};}
   if(path.startsWith('/people')||path==='/permissions'){
     const L={eq_add:'Add equipment',eq_delete:'Delete equipment',parts_add:'Add parts (shop + machine)',parts_delete:'Delete parts (shop + machine)',todo_add:'Add to-dos',todo_delete:'Delete to-dos',pri_add:'Add priority items',pri_delete:'Delete priority items',records_add:'Add notes, service records, checklists, inspections & manuals',records_delete:'Delete notes, service records, checklists, inspections & manuals',lists_edit:'Edit chip lists (types, categories, status…)'};
     if(!d.people){d.people=[{id:1,name:'Demo User',role:'admin',is_owner:true},{id:2,name:'Example Mechanic',role:'member',is_owner:false}];d.mperms={eq_add:false,eq_delete:false,parts_add:true,parts_delete:true,todo_add:false,todo_delete:false,pri_add:false,pri_delete:false,records_add:true,records_delete:false,lists_edit:false};}
@@ -114,13 +120,22 @@ async function demoApi(path,opt){
     const r={id:nid(),checklist_id:id,equipment_id:c.equipment_id,checklist_name:c.name,performed_by:b.performed_by,date:b.date,meter:b.meter===''||b.meter==null?null:+b.meter,results:b.results,pass_count:b.results.filter(r=>r.result==='pass').length,fail_count:b.results.filter(r=>r.result==='fail').length,notes:b.notes||null,created_at:now};
     d.inspections.push(r);demoSave(d);return{id:r.id};}
   if(x=path.match(/^\/inspections\/(\d+)$/)){d.inspections=d.inspections.filter(r=>r.id!==+x[1]);demoSave(d);return{ok:true};}
-  if(path.match(/^\/equipment\/(\d+)\/docs$/))return[];
+  if(!d.docs)d.docs=[];
+  if(x=path.match(/^\/equipment\/(\d+)\/docs$/)){const id=+x[1];
+    if(m==='GET')return d.docs.filter(doc=>doc.equipment_id===id);
+    if(!String(b.title||'').trim())throw new Error('Title is required');
+    if(!b.data)throw new Error('No file received');
+    const doc={id:nid(),equipment_id:id,title:String(b.title).trim(),filename:b.filename||'file',mime:b.mime||'application/octet-stream',size:b.size||0,uploaded_by:b.uploaded_by||store.name||null,data:b.data,created_at:now,updated_at:now};
+    d.docs.push(doc);demoSave(d);return{id:doc.id};}
+  if(x=path.match(/^\/docs\/(\d+)$/)){const id=+x[1],i=(d.docs||[]).findIndex(doc=>doc.id===id);if(i<0)throw new Error('Not found');
+    if(m==='PUT'){if(!String(b.title||'').trim())throw new Error('Title is required');d.docs[i].title=String(b.title).trim();d.docs[i].updated_at=now;demoSave(d);return{ok:true};}
+    if(m==='DELETE'){d.docs.splice(i,1);demoSave(d);return{ok:true};}}
   if(path==='/equipment'&&m==='GET')return d.equipment.map(e=>({...e,photo:undefined,photo_src:e.photo,has_photo:!!e.photo,last_service:lastSvc(e.id),note_count:d.notes.filter(n=>n.equipment_id===e.id).length,low_parts:d.parts.filter(p=>p.equipment_id===e.id&&low(p)).length})).sort((p,q)=>p.is_example-q.is_example||p.name.localeCompare(q.name));
   if(path==='/equipment'&&m==='POST'){if(!b.name)throw new Error('Name is required');const e=num({...clean(b),id:nid(),is_example:0,created_at:now,updated_at:now},['meter','year']);d.equipment.push(e);demoSave(d);return{id:e.id};}
   if(x=path.match(/^\/equipment\/(\d+)$/)){const id=+x[1],i=d.equipment.findIndex(e=>e.id===id);if(i<0)throw new Error('Not found');
     if(m==='GET')return{...d.equipment[i],last_service:lastSvc(id)};
     if(m==='PUT'){if(!b.name)throw new Error('Name is required');d.equipment[i]=num({...d.equipment[i],...clean(b),id,updated_at:now},['meter','year']);demoSave(d);return{ok:true};}
-    if(m==='DELETE'){d.equipment.splice(i,1);['notes','service','parts','checklists','inspections'].forEach(k=>d[k]=(d[k]||[]).filter(r=>r.equipment_id!==id));(d.todos||[]).forEach(t=>{if(t.equipment_id===id)t.equipment_id=null;});(d.pitems||[]).forEach(t=>{if(t.equipment_id===id)t.equipment_id=null;});demoSave(d);return{ok:true};}}
+    if(m==='DELETE'){d.equipment.splice(i,1);['notes','service','parts','checklists','inspections','docs'].forEach(k=>d[k]=(d[k]||[]).filter(r=>r.equipment_id!==id));(d.todos||[]).forEach(t=>{if(t.equipment_id===id)t.equipment_id=null;});(d.pitems||[]).forEach(t=>{if(t.equipment_id===id)t.equipment_id=null;});demoSave(d);return{ok:true};}}
   if(x=path.match(/^\/equipment\/(\d+)\/photo$/)){const e=d.equipment.find(e=>e.id===+x[1]);e.photo=b.photo||null;e.updated_at=now;demoSave(d);return{ok:true};}
   if(x=path.match(/^\/equipment\/(\d+)\/(notes|service|parts)$/)){const id=+x[1],k=x[2];
     if(m==='GET'){if(k==='notes')return d.notes.filter(n=>n.equipment_id===id).sort((p,q)=>q.created_at.localeCompare(p.created_at));
@@ -153,14 +168,84 @@ function resetDemo(){modal(`<h2>Reset demo?</h2><p>All demo changes on this devi
 function exitDemo(){LS.removeItem('ff_demo');close();demoBanner();location.hash='';route();}
 async function startDemo(){LS.ff_demo='1';if(!store.name)store.name='Demo User';await demoDb();route();}
 
+function isNative(){try{const C=window.Capacitor;return !!(C&&typeof C.isNativePlatform==='function'&&C.isNativePlatform());}catch(e){return false;}}
+function apiOrigin(){if(!isNative())return '';return String(window.FF_API_BASE||'https://fleet-files.onrender.com').replace(/\/$/,'');}
+function mediaUrl(p){return apiOrigin()+p;}
+function photoPath(kind,id,updated){return mediaUrl('/api/'+kind+'/'+id+'/photo?t='+encodeURIComponent(store.token||'')+'&v='+encodeURIComponent(updated||''));}
+function nativePlugin(name){try{const C=window.Capacitor;if(!isNative()||!C||!C.Plugins)return null;return C.Plugins[name]||null;}catch(e){return null;}}
+function cacheGet(path){try{const v=LS['ff_cache:'+path];return v?JSON.parse(v):null;}catch(e){return null;}}
+function cacheSet(path,j){try{const s=JSON.stringify(j);if(s.length>150000)return;LS['ff_cache:'+path]=s;}catch(e){}}
+async function openExternal(url){
+  if(!url)return;
+  if(/^data:/i.test(url)){window.open(url,'_blank');return;}
+  const abs=/^https?:/i.test(url)?url:(location.origin+url);
+  const B=nativePlugin('Browser');
+  if(B){try{await B.open({url:abs});return;}catch(e){}}
+  window.open(abs,'_blank','noopener');
+}
+function shrinkDataUrl(url){return new Promise((res,rej)=>{const i=new Image();i.onload=()=>{const k=Math.min(1,1280/Math.max(i.width||1,i.height||1));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(i.width*k));c.height=Math.max(1,Math.round(i.height*k));c.getContext('2d').drawImage(i,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',0.72));};i.onerror=()=>rej(new Error('Could not read photo'));i.src=url;});}
+async function choosePhoto(){
+  const Cam=nativePlugin('Camera');
+  if(!Cam)return null;
+  const photo=await Cam.getPhoto({quality:72,width:1280,height:1280,resultType:'dataUrl',source:'PROMPT',correctOrientation:true,promptLabelHeader:'Add a photo',promptLabelPhoto:'Photo Library',promptLabelPicture:'Take Photo'});
+  if(!photo||!photo.dataUrl)throw new Error('No photo');
+  return shrinkDataUrl(photo.dataUrl);
+}
+function watchPhoto(input,apply){
+  if(!input)return;
+  input.addEventListener('click',async ev=>{
+    if(!isNative()||!nativePlugin('Camera'))return;
+    ev.preventDefault();
+    try{const photo=await choosePhoto();if(photo)await apply(photo);}catch(e){const m=String(e&&(e.message||e)||'');if(!/cancel|dismiss/i.test(m))toast(m||'Could not read photo');}
+  });
+  input.onchange=async ev=>{const f=ev.target.files&&ev.target.files[0];ev.target.value='';if(!f)return;try{await apply(await shrink(f));}catch{toast('Could not read photo');}};
+}
+async function shareText(title,text){
+  const S=nativePlugin('Share');
+  if(S){await S.share({title,text,dialogTitle:title});return;}
+  if(navigator.share){await navigator.share({title,text});return;}
+  throw new Error('Sharing is not available on this device');
+}
+async function syncPriorityReminder(items,ask){
+  const N=nativePlugin('LocalNotifications');
+  if(!N)return false;
+  let perm;try{perm=await N.checkPermissions();}catch(e){perm=null;}
+  if(ask&&(!perm||perm.display!=='granted')){try{perm=await N.requestPermissions();}catch(e){return false;}}
+  if(!perm||perm.display!=='granted')return false;
+  const open=(items||[]).filter(t=>!piDone(t));
+  try{await N.cancel({notifications:[{id:4101}]});}catch(e){}
+  if(!open.length)return true;
+  const overdue=open.filter(t=>t.due_date&&t.due_date<today()).length;
+  const at=new Date();at.setDate(at.getDate()+1);at.setHours(7,0,0,0);
+  await N.schedule({notifications:[{id:4101,title:'Fleet Files priority',body:overdue?(overdue+' overdue · '+open.length+' open'):(open.length+' open priority item'+(open.length===1?'':'s')),schedule:{at:at.toISOString()}}]});
+  return true;
+}
+async function bootNative(){
+  if(!isNative())return;
+  const Bar=nativePlugin('StatusBar');
+  try{if(Bar){await Bar.setStyle({style:'LIGHT'});if(Bar.setOverlaysWebView)await Bar.setOverlaysWebView({overlay:true});}}catch(e){}
+  const Spl=nativePlugin('SplashScreen');
+  try{if(Spl)await Spl.hide();}catch(e){}
+  document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[href]');if(!a)return;const href=a.getAttribute('href')||'';if(!/^https?:/i.test(href)&&!/^\/api\/docs\//.test(href))return;e.preventDefault();openExternal(a.href);},true);
+}
 async function api(path,opt={}){
   if(isDemo())return demoApi(path,opt);
+  const method=opt.method||'GET';
   const h={'Content-Type':'application/json','x-session':store.token||''};
-  const r=await fetch('/api'+path,{method:opt.method||'GET',headers:h,body:opt.body?JSON.stringify(opt.body):undefined});
+  let r=null;
+  try{r=await fetch(apiOrigin()+'/api'+path,{method,headers:h,body:opt.body?JSON.stringify(opt.body):undefined});}catch(e){r=null;}
+  if(!r){
+    if(method==='GET'){const c=cacheGet(path);if(c){$('#offline').hidden=false;return c;}}
+    throw new Error('No connection.');
+  }
   const offline=r.status===503; $('#offline').hidden=!offline;
   const j=await r.json().catch(()=>({}));
   if(r.status===401){LS.removeItem('ff_token');LS.removeItem('ff_me');ME=null;close();route();throw new Error('Please sign in');}
-  if(!r.ok)throw new Error(offline?'You are offline – changes need a connection':(j.error||'Error'));
+  if(!r.ok){
+    if(offline&&method==='GET'){const c=cacheGet(path);if(c)return c;}
+    throw new Error(offline?'You are offline – changes need a connection':(j.error||'Error'));
+  }
+  if(method==='GET')cacheSet(path,j);
   return j;
 }
 const WM='<span class="wm"><span class="wm-mark">▰</span>FLEET<span class="wm-y">FILES</span></span>';
@@ -175,12 +260,14 @@ function login(){
   <p class="mini">Sign in with your name and PIN. Ask the shop admin if you don’t have one. This phone will remember you.</p>
   <label for="n">Your name</label><input id="n" value="${esc(store.name)}" autocomplete="username" autocapitalize="words">
   <label for="c">PIN</label><input id="c" type="password" inputmode="numeric" autocomplete="current-password">
-  <div class="err" id="e"></div><button class="btn primary block" id="go" style="margin-top:6px">Open Fleet Files</button>
-  <button class="btn block demo-btn" id="demo" style="margin-top:12px">▶ Try Demo</button><div class="mini" style="margin-top:6px">Demo uses example data only and saves nothing to the company database.</div></div>`;
+  <div class="err" id="e"></div>  <button class="btn primary block" id="go" style="margin-top:6px">Open Fleet Files</button>
+  <button class="btn block demo-btn" id="demo" style="margin-top:12px">▶ Try Demo</button><div class="mini" style="margin-top:6px">Demo uses example data only and saves nothing to the company database. App Review can use Try Demo with no account.</div>
+  <button class="btn block" id="sup" style="margin-top:12px">Support</button></div>`;
   $('#demo').onclick=startDemo;
+  $('#sup').onclick=()=>supportSheet();
   const go=async()=>{const c=$('#c').value.trim(),n=$('#n').value.trim();
     if(!c||!n)return $('#e').textContent='Please fill in both boxes.';
-    const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n,pin:c})}).catch(()=>null);
+    const r=await fetch(apiOrigin()+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n,pin:c})}).catch(()=>null);
     const j=r?await r.json().catch(()=>({})):{};
     if(!r||!r.ok)return $('#e').textContent=r?(j.error||'Name or PIN is not right.'):'No connection.';
     store.token=j.token;store.name=j.user.name;ME={user:j.user,perms:j.perms};LS.ff_me=JSON.stringify(ME);LS.removeItem('ff_code');$('#menu').hidden=false;route();};
@@ -221,7 +308,7 @@ function draw(){
     (!q||[e.name,e.unit,e.make,e.model,e.vin,e.location,e.type].join(' ').toLowerCase().includes(q)));
   $('#list').innerHTML=rows.length?`<div class="mini">${rows.length} of ${cache.length} units</div>`+rows.map(e=>`
    <button class="card s-${sc(e.status)}" data-sel="equipment" data-id="${e.id}" onclick="location.hash='#/eq/${e.id}'">${X('equipment',e.id,e.name)}
-    <div class="thumb"><img loading="lazy" src="${e.photo_src?e.photo_src:e.has_photo?`/api/equipment/${e.id}/photo?t=${encodeURIComponent(store.token||'')}&v=${encodeURIComponent(e.updated_at)}`:typeImg(e.type)}" alt="" onerror="this.src='${typeImg(e.type)}'"></div>
+    <div class="thumb"><img loading="lazy" src="${e.photo_src?e.photo_src:e.has_photo?photoPath('equipment',e.id,e.updated_at):typeImg(e.type)}" alt="" onerror="this.src='${typeImg(e.type)}'"></div>
     <div class="main"><div class="name">${esc(e.name)}</div>
      <div class="sub">${esc([e.unit&&('#'+e.unit),e.year,e.make,e.model].filter(Boolean).join(' · '))}</div>
      <div class="sub"><span class="badge b-${sc(e.status)}">${esc(e.status)}</span>${e.is_example?'<span class="badge b-ex">Example</span>':''}${e.low_parts?`<span class="badge b-low">${e.low_parts} low part${e.low_parts>1?'s':''}</span>`:''}</div>
@@ -236,16 +323,18 @@ async function detail(id){
   header(e.unit?'#'+e.unit:'Equipment',true);
   const kv=(k,v)=>`<div class="kv"><b>${k}</b><span>${esc(v??'—')||'—'}</span></div>`;
   app.innerHTML=`<button class="hero-wrap" id="heroBtn" aria-label="Change photo"><img class="hero" src="${e.photo||typeImg(e.type)}" alt=""><span class="hero-cta">📷 ${e.photo?'Change Photo':'Add Photo'}</span>${e.photo?'':'<span class="hero-def">Stock photo – tap to add this unit’s photo</span>'}</button>
-   ${e.is_example?'<div class="item" style="border:2px solid #5b4bd6"><b>EXAMPLE item.</b> Delete it once you add your real equipment (Edit → Delete).</div>':''}
+   ${e.is_example?'<div class="item" style="border:2px solid #5b4bd6"><b>Sample unit.</b> It is a complete record you can edit. Admins can delete it when the real machine is added.</div>':''}
    <h2 style="margin:4px 0">${esc(e.name)}</h2>
    <div style="margin-bottom:10px"><span class="badge b-${sc(e.status)}">${esc(e.status)}</span> <span class="mini">· Last service ${fmtDate(e.last_service)}</span></div>
    <div class="row strow" style="margin-bottom:10px">${LISTS.status.map(s=>`<button class="btn ${e.status===s?'primary':''}" data-s="${esc(s)}" style="padding:0 6px;font-size:14px">${esc(s)}</button>`).join('')}</div>
    <div class="grid">${kv('Type',e.type)}${kv('Unit / ID',e.unit)}${kv('Make',e.make)}${kv('Model',e.model)}${kv('Year',e.year)}${kv(e.meter_unit==='miles'?'Mileage':'Hours',e.meter!=null?Number(e.meter).toLocaleString()+' '+(e.meter_unit||''):null)}${kv('VIN / Serial',e.vin)}${kv('Location',e.location)}</div>
    <button class="btn block" id="edit" style="margin-top:10px">✎ Edit Details</button>
+   ${(isNative()||navigator.share)?'<button class="btn block" id="share" style="margin-top:8px">Share this machine</button>':''}
    <div class="tabs">${['notes','service','parts','procedures'].map(t=>`<button class="tab ${state.tab===t?'on':''}" data-t="${t}">${t==='parts'?'Parts':t==='service'?'Service':t==='procedures'?'Procedures':'Notes'}</button>`).join('')}</div>
    <div id="tabbody"></div>`;
   app.querySelectorAll('[data-s]').forEach(b=>b.onclick=async()=>{try{await api('/equipment/'+id,{method:'PUT',body:{...e,status:b.dataset.s}});toast('Status: '+b.dataset.s);detail(id);}catch(x){toast(x.message);}});
   $('#edit').onclick=()=>editForm(e);
+  if($('#share'))$('#share').onclick=async()=>{try{await shareText(e.name,[e.unit&&('#'+e.unit),e.status,e.location,e.make,e.model].filter(Boolean).join(' · '));}catch(x){if(x&&x.name==='AbortError')return;toast(x.message||'Could not share');}};
   $('#heroBtn').onclick=()=>photoSheet(e);
   app.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{state.tab=b.dataset.t;app.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===b));tab(e);});
   tab(e);
@@ -308,7 +397,7 @@ function editForm(e){
    <button class="btn" id="rmp" ${photo?'':'hidden'}>Remove</button></div>
    <div class="row" style="margin-top:18px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save</button></div>
    ${isNew?'':'<button class="btn danger block" data-perm="eq_delete" id="del" style="margin-top:22px">🗑 Delete Equipment</button>'}`);
-  $('#f_photo').onchange=async ev=>{const f=ev.target.files[0];if(!f)return;try{photo=await shrink(f);$('#pv').src=photo;$('#pv').style.display='';$('#rmp').hidden=false;}catch{toast('Could not read photo');}};
+  watchPhoto($('#f_photo'),async p=>{photo=p;$('#pv').src=photo;$('#pv').style.display='';$('#rmp').hidden=false;});
   $('#rmp').onclick=()=>{photo=null;$('#pv').style.display='none';$('#rmp').hidden=true;};
   $('#x').onclick=close;
   $('#s').onclick=async()=>{const b={};['name','unit','make','model','year','vin','meter','meter_unit','location'].forEach(k=>b[k]=$('#f_'+k).value.trim());b.type=pickVal('f_type');b.status=pickVal('f_status')||LISTS.status[0];b.photo=photo;
@@ -317,17 +406,55 @@ function editForm(e){
       else{await api('/equipment/'+e.id,{method:'PUT',body:b});close();toast('Saved');detail(e.id);}}catch(x){toast(x.message);}};
   if(!isNew)$('#del').onclick=()=>adminConfirm(`Delete “${esc(e.name)}”?`,'This permanently removes the equipment and all of its notes and service records. This cannot be undone.','Delete',async()=>{await api('/equipment/'+e.id,{method:'DELETE'});close();toast('Deleted');location.hash='';list();});
 }
+function signOutLocal(){LS.removeItem('ff_token');LS.removeItem('ff_me');ME=null;routeMe=0;close();route();}
 function settings(){
+  const install=isNative()?'':`<p class="mini" style="margin-top:16px">On the website: iPhone Safari → Share → Add to Home Screen. Android Chrome → menu → Install app.</p>`;
   modal(`<h2>Settings</h2><div class="item"><div class="mini">Signed in as</div><b>${esc(isDemo()?'Demo User':(ME&&ME.user.name)||store.name)}</b> <span class="badge ${isAdmin()?'b-owner':'b-td'}">${isAdmin()?'Admin':'Member'}</span></div>
-   ${isAdmin()?'<button class="btn primary block" id="ppl" style="margin-top:12px">👥 People & Permissions</button>':''}
+   ${isAdmin()?'<button class="btn primary block" id="ppl" style="margin-top:12px">People & Permissions</button>':''}
+   <button class="btn block" id="sup" style="margin-top:10px">Support</button>
    <button class="btn block" id="lo" style="margin-top:10px">Sign Out</button>
-   <button class="btn block" id="cr" style="margin-top:10px">Photo Credits</button><p class="mini" style="margin-top:16px">Fleet Files v1 · Install: iPhone Safari → Share → Add to Home Screen. Android Chrome → ⋮ → Install app.</p>
+   <button class="btn block" id="cr" style="margin-top:10px">Photo Credits</button>
+   ${install}
+   <button class="btn danger block" id="delacc" style="margin-top:22px">Delete Account</button>
    <button class="btn block" id="x" style="margin-top:6px">Close</button>`);
   if($('#ppl'))$('#ppl').onclick=peopleSheet;
+  $('#sup').onclick=()=>supportSheet();
   $('#cr').onclick=credits;
+  $('#delacc').onclick=()=>deleteAccount();
   if(isDemo()){$('#lo').textContent=window.FF_STANDALONE?'Reset Demo':'Exit Demo';$('#lo').onclick=()=>window.FF_STANDALONE?resetDemo():exitDemo();}else
-  $('#lo').onclick=async()=>{try{await api('/logout',{method:'POST'});}catch(e){}LS.removeItem('ff_token');LS.removeItem('ff_me');ME=null;routeMe=0;close();route();};
+  $('#lo').onclick=async()=>{try{await api('/logout',{method:'POST'});}catch(e){}signOutLocal();};
   $('#x').onclick=close;
+}
+function deleteAccount(){
+  if(isDemo()){
+    modal(`<h2>Delete demo data?</h2><p>This erases the demo saved on this device, including the demo sign-in. Nothing was stored on the shop server.</p><div class="row" style="margin-top:12px"><button class="btn" id="x">Cancel</button><button class="btn danger" id="y">Delete Demo Data</button></div>`);
+    $('#x').onclick=close;
+    $('#y').onclick=async()=>{await demoReset();LS.removeItem('ff_demo');LS.removeItem('ff_token');LS.removeItem('ff_me');ME=null;close();toast('Demo data deleted');route();};
+    return;
+  }
+  const owner=ME&&ME.user&&ME.user.is_owner;
+  modal(`<h2>Delete your account?</h2><p>Your sign-in is removed. Your name is taken off notes and records you wrote. Equipment, parts, and shop history stay. This can’t be undone.${owner?' The owner PIN still works. The next sign-in with it starts a new owner profile.':''}</p>
+   <label for="dp">Enter your PIN</label><input id="dp" type="password" inputmode="numeric" autocomplete="off">
+   <div class="err" id="er"></div><div class="row" style="margin-top:12px"><button class="btn" id="x">Cancel</button><button class="btn danger" id="y">Delete Account</button></div>`);
+  $('#x').onclick=close;
+  $('#y').onclick=async()=>{const pin=$('#dp').value.trim();if(!pin)return $('#er').textContent='Enter your PIN.';
+    try{await api('/me/delete',{method:'POST',body:{pin}});toast('Account deleted');signOutLocal();}catch(x){$('#er').textContent=x.message;}};
+}
+async function supportSheet(){
+  let email=null,requests=[];
+  if(isDemo()){try{const c=await api('/config');email=c.support_email;}catch(e){}if(isAdmin()){try{requests=(await api('/support')).requests||[];}catch(e){}}}
+  else{try{const r=await fetch(apiOrigin()+'/api/config');const j=await r.json();email=j.support_email;}catch(e){}if(store.token&&isAdmin()){try{requests=(await api('/support')).requests||[];}catch(e){}}}
+  const mail=email?'<a class="btn primary block" id="mail" href="mailto:'+esc(email)+'">Email '+esc(email)+'</a>':'';
+  const inbox=isAdmin()&&requests.length?'<div class="sec-h" style="margin-top:18px">Messages</div>'+requests.map(r=>'<div class="item"><div class="meta"><b>'+esc(r.name||'Someone')+'</b><span>'+fmtTime(r.created_at)+'</span></div><div class="mini">'+esc(r.contact||'')+'</div><div class="body">'+esc(r.message)+'</div><button class="linkbtn" data-sid="'+r.id+'">Remove</button></div>').join(''):'';
+  modal('<h2>Support</h2><p class="mini">Questions about a sign-in, a machine, or the app. '+(email?'Email the developer, or send a message an admin reads in this screen.':'An admin reads messages sent here. A forgotten PIN is reset by an admin.')+'</p>'+mail+'<label for="sn">Your name</label><input id="sn" maxlength="80" value="'+esc(store.name||'')+'"><label for="sc">Email or phone</label><input id="sc" maxlength="120"><label for="sm">Message</label><textarea id="sm" maxlength="2000"></textarea><div class="err" id="er"></div><button class="btn primary block" id="send" style="margin-top:12px">Send</button>'+inbox+'<button class="btn block" id="x" style="margin-top:10px">Close</button>');
+  $('#x').onclick=close;
+  if($('#mail'))$('#mail').onclick=ev=>{if(!isNative())return;ev.preventDefault();location.href='mailto:'+email;};
+  $('#send').onclick=async()=>{const message=$('#sm').value.trim(),name=$('#sn').value.trim(),contact=$('#sc').value.trim();
+    if(message.length<2)return $('#er').textContent='Enter a message';
+    try{if(isDemo())await api('/support',{method:'POST',body:{name,contact,message}});
+      else{const r=await fetch(apiOrigin()+'/api/support',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,contact,message})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Could not send');}
+      toast('Sent');supportSheet();}catch(x){$('#er').textContent=x.message;}};
+  $('#modal').querySelectorAll('[data-sid]').forEach(b=>b.onclick=async()=>{try{await api('/support/'+b.dataset.sid,{method:'DELETE'});supportSheet();}catch(x){toast(x.message);}});
 }
 
 // ---------- Equipment photo sheet ----------
@@ -339,7 +466,7 @@ function photoSheet(e){
    ${e.photo?'<button class="btn block" id="rm">Remove Photo (use stock photo)</button>':''}
    <button class="btn block" id="x" style="margin-top:10px">Cancel</button>`);
   $('#x').onclick=close;
-  $('#ph').onchange=async ev=>{const f=ev.target.files[0];if(!f)return;try{const photo=await shrink(f);await api(`/equipment/${e.id}/photo`,{method:'PUT',body:{photo}});close();toast('Photo updated');detail(e.id);}catch(x){toast(x.message||'Could not read photo');}};
+  watchPhoto($('#ph'),async photo=>{await api(`/equipment/${e.id}/photo`,{method:'PUT',body:{photo}});close();toast('Photo updated');detail(e.id);});
   if(e.photo)$('#rm').onclick=async()=>{try{await api(`/equipment/${e.id}/photo`,{method:'PUT',body:{photo:null}});close();toast('Photo removed');detail(e.id);}catch(x){toast(x.message);}};
 }
 
@@ -358,7 +485,7 @@ async function partsTab(e){
     const low=parts.filter(isLow).length;
     $('#pl').innerHTML=(low?`<div class="lowbar">⚠ ${low} part${low>1?'s':''} at or below reorder level</div>`:'')+
      (rows.length?rows.map(p=>`<button class="pcard ${isLow(p)?'low':''}" data-id="${p.id}">${X('parts',p.id,p.name)}
-       <div class="thumb">${p.photo_src?`<img src="${p.photo_src}" alt="">`:p.has_photo?`<img loading="lazy" src="/api/parts/${p.id}/photo?t=${encodeURIComponent(store.token||'')}&v=${encodeURIComponent(p.updated_at)}" alt="">`:'🔩'}</div>
+       <div class="thumb">${p.photo_src?`<img src="${p.photo_src}" alt="">`:p.has_photo?`<img loading="lazy" src="${photoPath('parts',p.id,p.updated_at)}" alt="">`:'🔩'}</div>
        <div class="main"><div class="name">${esc(p.name)}</div>
         <div class="sub">${esc([p.part_number&&('#'+p.part_number),p.manufacturer].filter(Boolean).join(' · '))}</div>
         <div class="sub">${p.bin?'📍 '+esc(p.bin):''} ${p.price!=null?' · '+money(p.price):''}</div></div>
@@ -375,10 +502,11 @@ async function partView(e,id){
   modal(`${p.photo?`<img class="hero" src="${p.photo}" alt="" style="max-height:220px">`:''}
    <h2>${esc(p.name)}</h2>${isLow(p)?'<div class="lowbar">⚠ Low stock – at or below reorder level</div>':''}
    <div class="grid" style="margin-top:8px">${kv('Part #',esc(p.part_number))}${kv('Brand',esc(p.manufacturer))}${kv('On hand',esc(p.qty))}${kv('Reorder at',esc(p.reorder_level))}${kv('Location / bin',esc(p.bin))}${kv('Supplier',esc(p.supplier))}${kv('Price',money(p.price))}</div>
-   ${p.url?`<a class="btn block" style="margin-top:10px;text-decoration:none" href="${esc(p.url)}" target="_blank" rel="noopener">🔗 Open Supplier Link</a>`:''}
+   ${p.url?`<button class="btn block" id="supl" style="margin-top:10px">Open Supplier Link</button>`:''}
    ${p.notes?`<div class="item"><div class="body">${esc(p.notes)}</div></div>`:''}
    <div class="row" style="margin-top:12px"><button class="btn" id="x">Close</button><button class="btn primary" id="ed">✎ Edit</button></div>`);
   $('#x').onclick=close;$('#ed').onclick=()=>partForm(e,p);
+  if($('#supl'))$('#supl').onclick=()=>openExternal(p.url);
 }
 function partForm(e,p){
   const isNew=!p;p=p||{};let photo=p.photo||null;
@@ -395,7 +523,7 @@ function partForm(e,p){
    <div class="row"><label class="btn" style="margin:0;color:var(--text)">📷 ${photo?'Change':'Add'} Photo<input id="p_photo" type="file" accept="image/*" hidden></label><button class="btn" id="prm" ${photo?'':'hidden'}>Remove</button></div>
    <div class="row" style="margin-top:18px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save Part</button></div>
    ${isNew?'':'<button class="btn danger block" data-perm="parts_delete" id="del" style="margin-top:22px">🗑 Delete Part</button>'}`);
-  $('#p_photo').onchange=async ev=>{const fl=ev.target.files[0];if(!fl)return;try{photo=await shrink(fl);$('#ppv').src=photo;$('#ppv').style.display='';$('#prm').hidden=false;}catch{toast('Could not read photo');}};
+  watchPhoto($('#p_photo'),async p2=>{photo=p2;$('#ppv').src=photo;$('#ppv').style.display='';$('#prm').hidden=false;});
   $('#prm').onclick=()=>{photo=null;$('#ppv').style.display='none';$('#prm').hidden=true;};
   $('#x').onclick=close;
   $('#s').onclick=async()=>{const b={photo};['name','part_number','manufacturer','qty','reorder_level','bin','price','supplier','url','notes'].forEach(k=>b[k]=$('#p_'+k).value.trim());
@@ -411,7 +539,7 @@ function partForm(e,p){
 // ---------- Procedures: inspection checklists + manuals ----------
 const fmtSize=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
 const docIcon=d=>/pdf/.test(d.mime||'')?'📕':/^image\//.test(d.mime||'')?'🖼':'📄';
-const docUrl=d=>`/api/docs/${d.id}/file?t=${encodeURIComponent(store.token||'')}`;
+const docUrl=d=>d.data?d.data:mediaUrl(`/api/docs/${d.id}/file?t=${encodeURIComponent(store.token||'')}`);
 function adminConfirm(title,text,btn,fn){
   modal(`<h2>${title}</h2><p>${text}</p>
    <div class="err" id="er"></div><div class="row" style="margin-top:12px"><button class="btn" id="x">Cancel</button><button class="btn danger" id="y">${btn}</button></div>`);
@@ -425,8 +553,8 @@ async function procTab(e){
    <button class="btn primary block" data-perm="records_add" id="addc">＋ New Checklist</button>
    <div class="sec-h" style="margin-top:26px">📘 Manuals &amp; Documents</div>
    <div id="dl"><div class="empty">Loading…</div></div>
-   ${isDemo()?'<div class="item mini">Uploading manuals is turned off in the demo. In the real app, tap “Upload Manual” to add a PDF or photo (up to 25 MB).</div>':
-   '<label class="btn primary block" data-perm="records_add" id="upl" style="color:#111">⬆ Upload Manual / Document<input id="docf" type="file" accept=".pdf,image/*,.doc,.docx,.xls,.xlsx,.txt,.csv,.ppt,.pptx" hidden></label>'}`;
+   <label class="btn primary block" data-perm="records_add" id="upl" style="color:#111">Upload Manual / Document<input id="docf" type="file" accept=".pdf,image/*,.doc,.docx,.xls,.xlsx,.txt,.csv,.ppt,.pptx" hidden></label>
+   ${isDemo()?'<div class="mini" style="margin-top:6px">Demo stores the file on this device only (max 1.2 MB). The shop app allows 25 MB.</div>':''}`;
   $('#addc').onclick=()=>checklistForm(e);
   if($('#docf'))$('#docf').onchange=ev=>{const f=ev.target.files[0];ev.target.value='';if(f)uploadForm(e,f);};
   const [cs,ds]=await Promise.all([api(`/equipment/${e.id}/checklists`).catch(()=>[]),api(`/equipment/${e.id}/docs`).catch(()=>[])]);
@@ -436,7 +564,7 @@ async function procTab(e){
   $('#cl').querySelectorAll('.ck').forEach(b=>b.onclick=()=>checklistView(e,cs.find(c=>c.id===+b.dataset.id)));
   $('#dl').innerHTML=ds.length?ds.map(d=>`<button class="pcard dc" data-id="${d.id}">${X('docs',d.id,d.title)}<div class="thumb">${docIcon(d)}</div><div class="main"><div class="name">${esc(d.title)}</div>
     <div class="sub">${esc(d.filename||'')} · ${fmtSize(d.size||0)}</div><div class="sub">Added ${fmtDate(d.created_at)}${d.uploaded_by?' by '+esc(d.uploaded_by):''}</div></div><div class="chev">›</div></button>`).join('')
-    :(isDemo()?'':'<div class="empty">No manuals yet.</div>');
+    :'<div class="empty">No manuals yet.</div>';
   $('#dl').querySelectorAll('.dc').forEach(b=>b.onclick=()=>docSheet(e,ds.find(d=>d.id===+b.dataset.id)));
 }
 function backToProc(e){close();state.tab='procedures';tab(e);}
@@ -508,19 +636,24 @@ function uploadForm(e,f){
   $('#x').onclick=close;
   $('#s').onclick=async()=>{const title=$('#dt').value.trim();if(!title)return $('#er').textContent='Enter a title.';
     const s=$('#s');s.disabled=true;s.textContent='Uploading…';
-    try{const q=new URLSearchParams({title,filename:f.name,type:f.type||'application/octet-stream',by:store.name});
-      const r=await fetch(`/api/equipment/${e.id}/docs?`+q,{method:'POST',headers:{'x-session':store.token||'','Content-Type':'application/octet-stream'},body:f});
-      const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(r.status===413?'File is too big (max 25 MB)':j.error||'Upload failed – check your connection');
+    try{
+      if(isDemo()){if(f.size>1200000)throw new Error('Demo stores files up to 1.2 MB on this device');
+        const data=await new Promise((res,rej)=>{const rd=new FileReader();rd.onload=()=>res(rd.result);rd.onerror=()=>rej(new Error('Could not read file'));rd.readAsDataURL(f);});
+        await api(`/equipment/${e.id}/docs`,{method:'POST',body:{title,filename:f.name,mime:f.type||'application/octet-stream',size:f.size,data,uploaded_by:store.name}});}
+      else{const q=new URLSearchParams({title,filename:f.name,type:f.type||'application/octet-stream',by:store.name});
+        const r=await fetch(apiOrigin()+`/api/equipment/${e.id}/docs?`+q,{method:'POST',headers:{'x-session':store.token||'','Content-Type':'application/octet-stream'},body:f});
+        const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(r.status===413?'File is too big (max 25 MB)':j.error||'Upload failed – check your connection');}
       toast('Uploaded');backToProc(e);}catch(x){s.disabled=false;s.textContent='Upload';$('#er').textContent=x.message;}};
 }
 function docSheet(e,d){
   modal(`<div style="font-size:44px;text-align:center">${docIcon(d)}</div><h2 style="text-align:center">${esc(d.title)}</h2>
    <div class="mini" style="text-align:center">${esc(d.filename||'')} · ${fmtSize(d.size||0)} · ${fmtDate(d.created_at)}</div>
-   <a class="btn primary block" id="op" style="margin-top:14px;text-decoration:none" href="${docUrl(d)}" target="_blank" rel="noopener">📖 Open</a>
+   <button class="btn primary block" id="op" style="margin-top:14px">Open</button>
    <button class="btn block" id="rn" style="margin-top:10px">✎ Rename</button>
    <button class="btn block" id="x" style="margin-top:10px">Close</button>
    <button class="btn danger block" data-perm="records_delete" id="del" style="margin-top:22px">🗑 Delete</button>`);
   $('#x').onclick=close;
+  $('#op').onclick=()=>openExternal(docUrl(d));
   $('#rn').onclick=()=>{modal(`<h2>Rename</h2><label for="dt">Title</label><input id="dt" value="${esc(d.title)}"><div class="row" style="margin-top:16px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save</button></div>`);
     $('#x').onclick=()=>docSheet(e,d);
     $('#s').onclick=async()=>{const title=$('#dt').value.trim();if(!title)return toast('Enter a title');try{await api('/docs/'+d.id,{method:'PUT',body:{title}});toast('Renamed');backToProc(e);}catch(x){toast(x.message);}};};
@@ -555,7 +688,7 @@ function drawLoose(){
   const stk=LISTS.stock.slice();loose.forEach(p=>{if(p.stock&&!stk.includes(p.stock))stk.push(p.stock);});
   $('#ls').innerHTML=['all',...stk].map(v=>`<button class="chip ${state.lstock===v?'on':''}" data-v="${esc(v)}">${v==='all'?'All stock':esc(v)}</button>`).join('')+editChip('stock');
   const rows=loose.filter(p=>(state.lcat==='all'||p.category===state.lcat)&&(state.lstock==='all'||effStock(p)===state.lstock)&&(!q||partHit(p,q)));
-  const thumb=p=>p.photo_src?`<img src="${p.photo_src}" alt="">`:p.has_photo?`<img loading="lazy" src="/api/loose/${p.id}/photo?t=${encodeURIComponent(store.token||'')}&v=${encodeURIComponent(p.updated_at)}" alt="">`:'🔩';
+  const thumb=p=>p.photo_src?`<img src="${p.photo_src}" alt="">`:p.has_photo?`<img loading="lazy" src="${photoPath('loose',p.id,p.updated_at)}" alt="">`:'🔩';
   let h=(q?`<div class="sec-h">🧰 Shop Parts (${rows.length})</div>`:`<div class="mini">${rows.length} of ${loose.length} shop parts${loose.filter(isLow).length?` · <b style="color:var(--orange)">${loose.filter(isLow).length} low</b>`:''}</div>`)+
    (rows.length?rows.map(p=>`<button class="pcard lp ${isLow(p)?'low':''}" data-sel="loose" data-id="${p.id}">${X('loose',p.id,p.name)}<div class="thumb">${thumb(p)}</div>
     <div class="main"><div class="name">${esc(p.name)}</div>
@@ -605,7 +738,7 @@ function looseForm(p){
    <div class="row"><label class="btn" style="margin:0;color:var(--text)">📷 ${photo?'Change':'Add'} Photo<input id="l_photo" type="file" accept="image/*" hidden></label><button class="btn" id="lrm" ${photo?'':'hidden'}>Remove</button></div>
    <div class="row" style="margin-top:18px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save Part</button></div>
    ${isNew?'':'<button class="btn danger block" data-perm="parts_delete" id="del" style="margin-top:22px">🗑 Delete Part</button>'}`);
-  $('#l_photo').onchange=async ev=>{const fl=ev.target.files[0];if(!fl)return;try{photo=await shrink(fl);$('#lpv').src=photo;$('#lpv').style.display='';$('#lrm').hidden=false;}catch{toast('Could not read photo');}};
+  watchPhoto($('#l_photo'),async p2=>{photo=p2;$('#lpv').src=photo;$('#lpv').style.display='';$('#lrm').hidden=false;});
   $('#lrm').onclick=()=>{photo=null;$('#lpv').style.display='none';$('#lrm').hidden=true;};
   $('#x').onclick=isNew?close:()=>looseView(p.id);
   $('#s').onclick=async()=>{const b={photo};b.category=pickVal('l_category');b.stock=pickVal('l_stock');['name','part_number','manufacturer','qty','reorder_level','bin','fits','supplier','notes'].forEach(k=>b[k]=$('#l_'+k).value.trim());
@@ -742,6 +875,7 @@ async function priorityPage(){
   header('Priority',false);
   state.pq=state.pq||'';state.pstat=state.pstat||'all';state.pcat=state.pcat||'all';
   app.innerHTML=SEG('pri')+SELBTN('pri')+`<input class="search" id="pq" type="search" placeholder="🔍  Search priority items, notes, machine…" value="${esc(state.pq)}">
+   ${isNative()?'<button class="btn block" id="remind" type="button">Remind me at 7:00 about open items</button>':''}
    <div class="chips" id="psc"></div><div class="chips" id="pcc"></div><div id="list"><div class="empty">Loading…</div></div>
    <button class="btn primary fab pri-fab" data-perm="pri_add" id="add">＋ Add Priority Item</button>`;
   $('#add').onclick=()=>priForm();
@@ -750,6 +884,7 @@ async function priorityPage(){
   chipRow('#psc','pri_status','pstat');chipRow('#pcc','pri_category','pcat');
   await loadLists();
   try{pitems=await api('/priority');}catch(e){$('#list').innerHTML=`<div class="empty">${esc(e.message)}</div>`;return;}
+  if($('#remind'))$('#remind').onclick=async()=>{try{const ok=await syncPriorityReminder(pitems,true);toast(ok?'Reminder set for 7:00':'Notifications were not allowed');}catch(x){toast(x.message||'Could not set a reminder');}};
   drawPri();
 }
 function drawPri(){if(!$('#psc'))return;
@@ -761,6 +896,7 @@ function drawPri(){if(!$('#psc'))return;
     (!q||[t.title,t.notes,t.category,t.equipment_name,t.equipment_unit,t.author].some(x=>x&&String(x).toLowerCase().includes(q))))
    .sort((a,b)=>piDone(a)-piDone(b)||(a.due_date||'9999').localeCompare(b.due_date||'9999')||b.created_at.localeCompare(a.created_at));
   const open=pitems.filter(t=>!piDone(t)).length,od=pitems.filter(t=>!piDone(t)&&t.due_date&&t.due_date<today()).length;setPriCount(open);
+  if(isNative())syncPriorityReminder(pitems,false).catch(()=>{});
   $('#list').innerHTML=`<div class="mini">${rows.length} of ${pitems.length} priority items · ${open} open${od?` · <b style="color:var(--red)">${od} overdue</b>`:''}</div>`+
    (rows.length?rows.map(t=>`<div class="tcard pcard ${piDone(t)?'done':''}" data-sel="priority" data-id="${t.id}">${X('priority',t.id,t.title)}
      <button class="tcheck" data-done="${t.id}" aria-label="${piDone(t)?'Mark not done':'Mark done'}">${piDone(t)?'✓':''}</button>
@@ -886,6 +1022,7 @@ function personForm(u){
 }
 async function credits(){const c=window.FF_CREDITS||await fetch('/photos/credits.json').then(r=>r.json()).catch(()=>({}));
   modal(`<h2>Photo Credits</h2><p class="mini">Photos from Wikimedia Commons, used under their licenses (unmodified except resizing/cropping).</p>${Object.entries(c).map(([k,v])=>`<div class="item"><b style="text-transform:capitalize">${esc(k.replace('-',' '))}</b><div class="mini">${esc(v.author)} · ${esc(v.license)}</div><a href="${esc(v.page)}" target="_blank" rel="noopener" style="color:var(--yellow);word-break:break-all;font-size:14px">${esc(v.page)}</a></div>`).join('')}<button class="btn block" id="x">Close</button>`);$('#x').onclick=close;}
-try{if('serviceWorker' in navigator&&location.protocol!=='file:'&&!window.FF_STANDALONE)navigator.serviceWorker.register('/sw.js').catch(function(){});}catch(e){}
+try{if('serviceWorker' in navigator&&location.protocol!=='file:'&&!window.FF_STANDALONE&&!isNative())navigator.serviceWorker.register('/sw.js').catch(function(){});}catch(e){}
+bootNative();
 route();
 window.FF_STARTED=true;document.querySelectorAll('.ffstatic-note').forEach(n=>n.remove());

@@ -139,7 +139,8 @@ const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.jo
   const crypto = require('crypto');
   db.exec(`CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, pin_salt TEXT, pin_hash TEXT, role TEXT NOT NULL DEFAULT 'member', is_owner INTEGER DEFAULT 0, created_at TEXT, updated_at TEXT);
     CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at TEXT, last_seen TEXT);
-    CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);`);
+    CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE IF NOT EXISTS support_requests(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, contact TEXT, message TEXT NOT NULL, created_at TEXT);`);
   // Owner PIN: FLEET_OWNER_PIN, else falls back to the old shared access code so the owner is never locked out after deploy.
   const OWNER_PIN = String(process.env.FLEET_OWNER_PIN || ACCESS_CODE);
   const PERMS = { eq_add: 'Add equipment', eq_delete: 'Delete equipment', parts_add: 'Add parts (shop + machine)', parts_delete: 'Delete parts (shop + machine)',
@@ -160,10 +161,49 @@ const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.jo
   const fail = ip => { const f = fails.get(ip); fails.set(ip, f && Date.now() - f.t < 15 * 60e3 ? { n: f.n + 1, t: f.t } : { n: 1, t: Date.now() }); };
   const newSession = u => { const tok = crypto.randomBytes(32).toString('hex'); db.run('INSERT INTO sessions(token_hash,user_id,created_at,last_seen) VALUES(?,?,?,?)', [sha(tok), u.id, now(), now()]); save(); return tok; };
 
+  const supportEmail = () => { const e = String(process.env.FLEET_SUPPORT_EMAIL || '').trim(); return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : ''; };
+  const supportHits = new Map();
+  const supportLimited = ip => { const t = Date.now(), arr = (supportHits.get(ip) || []).filter(x => t - x < 60 * 60e3); if (arr.length >= 8) { supportHits.set(ip, arr); return true; } arr.push(t); supportHits.set(ip, arr); return false; };
+  const clip = (v, n) => String(v || '').trim().slice(0, n);
+  const htmlEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const anonymizePerson = name => { const n = String(name || '').trim(); if (!n) return;
+    for (const [table, col] of [['notes', 'author'], ['service_records', 'performed_by'], ['todos', 'author'], ['priority_items', 'author'], ['inspections', 'performed_by'], ['documents', 'uploaded_by']])
+      db.run(`UPDATE ${table} SET ${col}=? WHERE ${col}=? COLLATE NOCASE`, ['Removed user', n]);
+    db.run('DELETE FROM support_requests WHERE name=? COLLATE NOCASE', [n]); };
+
   const app = express();
   app.set('trust proxy', 1); // Render sits behind one proxy: real phone IP for the wrong-PIN limit
   app.use(express.json({ limit: '8mb' }));
+  // Native iOS shell (Capacitor) calls this API from another origin. The website stays same-origin and is unchanged.
+  const CAP_ORIGINS = new Set(['capacitor://localhost', 'ionic://localhost', 'http://localhost', 'https://localhost']);
+  app.use((req, res, next) => {
+    const o = req.get('origin') || '';
+    const extra = String(process.env.FLEET_CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+    if (o && (CAP_ORIGINS.has(o) || extra.includes(o))) {
+      res.set('Access-Control-Allow-Origin', o);
+      res.set('Access-Control-Allow-Headers', 'Content-Type, x-session');
+      res.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+      res.set('Access-Control-Max-Age', '86400');
+      res.set('Vary', 'Origin');
+      if (req.method === 'OPTIONS') return res.sendStatus(204);
+    }
+    next();
+  });
   app.use(express.static(path.join(__dirname, 'public'), { setHeaders: (res, p) => { if (p.endsWith('sw.js')) res.set('Cache-Control', 'no-cache'); } }));
+  app.get('/api/config', (req, res) => res.json({ support_email: supportEmail() || null }));
+  app.post('/api/support', (req, res) => {
+    if (supportLimited(req.ip || 'ip')) return res.status(429).json({ error: 'Too many messages. Wait an hour and try again.' });
+    const message = clip(req.body && req.body.message, 2000);
+    if (message.length < 2) return res.status(400).json({ error: 'Enter a message' });
+    const name = clip(req.body && req.body.name, 80) || null, contact = clip(req.body && req.body.contact, 120) || null;
+    const id = run('INSERT INTO support_requests(name,contact,message,created_at) VALUES(?,?,?,?)', [name, contact, message, now()]);
+    res.status(201).json({ id });
+  });
+  app.get('/support', (req, res) => {
+    const email = supportEmail();
+    const mail = email ? `<a class="btn primary block" href="mailto:${htmlEsc(email)}">Email ${htmlEsc(email)}</a>` : '';
+    res.type('html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Fleet Files Support</title><link rel="stylesheet" href="/style.css"></head><body><main class="login" style="text-align:left;padding-top:48px"><h1>Support</h1><p>Questions about a sign-in, a machine record, or this app. An admin reads messages sent here.</p>${mail}<form id="f"><label for="name">Your name</label><input id="name" maxlength="80" autocomplete="name"><label for="contact">Email or phone</label><input id="contact" maxlength="120" autocomplete="email"><label for="message">Message</label><textarea id="message" maxlength="2000" required></textarea><button class="btn primary block" type="submit" style="margin-top:12px">Send</button><p class="err" id="e"></p><p class="mini" id="ok" hidden>Sent. The shop admin can read it in Fleet Files → Settings → Support.</p></form><p style="margin-top:18px"><a href="/">Back to Fleet Files</a></p></main><script>document.getElementById('f').onsubmit=async function(ev){ev.preventDefault();const e=document.getElementById('e'),ok=document.getElementById('ok');e.textContent='';const message=document.getElementById('message').value.trim();if(message.length<2){e.textContent='Enter a message';return;}const r=await fetch('/api/support',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:document.getElementById('name').value,contact:document.getElementById('contact').value,message})}).catch(()=>null);const j=r?await r.json().catch(()=>({})):{};if(!r||!r.ok){e.textContent=(j&&j.error)||'Could not send. Check your connection.';return;}document.getElementById('f').querySelector('button').disabled=true;ok.hidden=false;};</script></body></html>`);
+  });
 
   // sign in: name + PIN -> session token kept on the phone (sent as x-session, or ?t= for photo/file links)
   app.post('/api/login', (req, res) => {
@@ -188,6 +228,20 @@ const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.jo
   api.get('/check', (req, res) => res.json({ ok: true }));
   api.get('/me', (req, res) => res.json({ user: pub(req.user), perms: req.perms, labels: PERMS }));
   api.post('/logout', (req, res) => { db.run('DELETE FROM sessions WHERE token_hash=?', [req.tokenHash]); save(); res.json({ ok: true }); });
+  // Guideline 5.1.1(v): the signed-in person can delete their own account. Shop equipment stays. Their name is removed from records they wrote.
+  api.post('/me/delete', (req, res) => {
+    const pin = String((req.body && req.body.pin) || '').trim();
+    const u = req.user;
+    const ok = u.is_owner ? same(pin, OWNER_PIN) : !!(u.pin_hash && u.pin_salt && same(hashPin(pin, u.pin_salt), u.pin_hash));
+    if (!pin || !ok) return res.status(401).json({ error: 'PIN is not right' });
+    anonymizePerson(u.name);
+    db.run('DELETE FROM sessions WHERE user_id=?', [u.id]);
+    db.run('DELETE FROM users WHERE id=?', [u.id]);
+    save();
+    res.json({ ok: true });
+  });
+  api.get('/support', adminOnly, (req, res) => res.json({ requests: all('SELECT * FROM support_requests ORDER BY id DESC LIMIT 100') }));
+  api.delete('/support/:id', adminOnly, (req, res) => { db.run('DELETE FROM support_requests WHERE id=?', [+req.params.id]); save(); res.json({ ok: true }); });
   // People (admins only)
   api.get('/people', adminOnly, (req, res) => res.json({ people: all('SELECT * FROM users ORDER BY is_owner DESC, name COLLATE NOCASE').map(pub), member_perms: memberPerms(), labels: PERMS }));
   api.post('/people', adminOnly, (req, res) => { const name = String(req.body.name || '').trim(), pin = String(req.body.pin || '').trim(), role = req.body.role === 'admin' ? 'admin' : 'member';

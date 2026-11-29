@@ -16,6 +16,7 @@ Open http://localhost:8080. Data lives in `data/fleet.db` (SQLite via sql.js). B
 | Old shared code – only used as the owner-PIN fallback | `FLEET_ACCESS_CODE` | `fleet2026` |
 | ~~Admin code~~ – **no longer used (v11)**, safe to delete | `FLEET_ADMIN_CODE` | – |
 | Port | `PORT` | `8080` |
+| Support email shown in the app and on `/support` | `FLEET_SUPPORT_EMAIL` | none until set |
 | Database file | `DB_FILE` | `data/fleet.db` |
 
 **Set `FLEET_OWNER_PIN` before real use.**
