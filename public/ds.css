@@ -71,17 +71,22 @@ header h1{color:#F2F4F6;font:700 20px/26px var(--font-ui);letter-spacing:-.01em;
 /* ---------- layout ---------- */
 main{padding:16px calc(16px + var(--sr)) calc(var(--tabbar-h) + 96px + var(--sb)) calc(16px + var(--sl))}
 
-/* ---------- bottom tab bar (3 tabs) ---------- */
-.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:8;display:flex;justify-content:center;
+/* ---------- bottom tab bar: Equipment, Parts, To Do, Priority ---------- */
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:8;display:flex;justify-content:center;gap:2px;
   padding:0 var(--sr) var(--sb) var(--sl);background:var(--glass);border-top:1px solid var(--border-subtle);
   -webkit-backdrop-filter:saturate(1.4) blur(16px);backdrop-filter:saturate(1.4) blur(16px)}
 .tabbar a{flex:1;max-width:200px;height:var(--tabbar-h);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
   color:var(--text-3);font:600 11px/14px var(--font-ui);letter-spacing:.01em;text-decoration:none;position:relative;transition:color var(--dur-state) var(--ease-std)}
 .tabbar a.on{color:var(--text-1)}.tabbar a.on .ic{color:var(--accent)}
 .tabbar a:active .ic{transform:scale(.9)}.tabbar .ic{transition:transform var(--dur-press) var(--ease-std)}
-.tb-badge{position:absolute;top:8px;left:calc(50% + 5px);min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;
-  background:var(--danger-fill);color:#fff;font:700 11px/14px var(--font-ui);text-align:center;border:2px solid var(--surface-1)}
-.tb-badge[hidden]{display:none}
+.tabbar a.tab-pri{color:#fff;background:#dc2626;margin:6px 2px;height:auto;align-self:stretch;border-radius:12px;overflow:visible}
+.tabbar a.tab-pri.on{color:#fff;background:#ef4444;box-shadow:inset 0 0 0 2px #ffd400}
+.tabbar a.tab-pri .pri-ic{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;
+  background:#fff;color:#dc2626;font:900 16px/1 var(--font-brand);font-style:normal;box-shadow:0 0 0 2px #7f1d1d}
+.tabbar a.tab-pri:has(.prict:not([hidden])) .pri-ic{transform:translateX(-6px)}
+.tabbar a.tab-pri .prict{position:absolute;top:3px;right:3px;z-index:1;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;
+  border-radius:9px;background:#ffd400;color:#111;border:2px solid #7f1d1d;font:800 11px/14px var(--font-brand);letter-spacing:0;text-align:center;pointer-events:none}
+.tabbar a.tab-pri .prict[hidden]{display:none}
 body.login-bg .tabbar,body.selmode .tabbar{display:none}
 
 /* ---------- inner segmented control (Tasks: Urgent / To do; detail status) ---------- */

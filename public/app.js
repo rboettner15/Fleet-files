@@ -351,7 +351,7 @@ async function detail(id){
    <div class="grid">${kv('Type',e.type)}${kv('Unit / ID',e.unit)}${kv('Make',e.make)}${kv('Model',e.model)}${kv('Year',e.year)}${kv(e.meter_unit==='miles'?'Mileage':'Hours',e.meter!=null?Number(e.meter).toLocaleString()+' '+(e.meter_unit||''):null)}${kv('VIN / Serial',e.vin)}${kv('Location',e.location)}</div>
    <button class="btn block" id="edit" style="margin-top:12px">${ic('pencil',18)}Edit details</button>
    ${(isNative()||navigator.share)?'<button class="btn block" id="share" style="margin-top:8px">Share this machine</button>':''}
-   <div class="tabs">${['notes','service','parts','procedures'].map(t=>`<button class="tab ${state.tab===t?'on':''}" data-t="${t}">${t==='parts'?'Parts':t==='service'?'Service':t==='procedures'?'Checklists':'Notes'}</button>`).join('')}</div>
+   <div class="tabs">${['notes','service','parts','procedures'].map(t=>`<button class="tab ${state.tab===t?'on':''}" data-t="${t}">${t==='parts'?'Parts':t==='service'?'Service':t==='procedures'?'Procedures':'Notes'}</button>`).join('')}</div>
    <div id="tabbody"></div>`;
   app.querySelectorAll('[data-s]').forEach(b=>b.onclick=async()=>{try{await api('/equipment/'+id,{method:'PUT',body:{...e,status:b.dataset.s}});toast('Status: '+b.dataset.s);detail(id);}catch(x){toast(x.message);}});
   $('#edit').onclick=()=>editForm(e);
@@ -494,7 +494,7 @@ async function supportSheet(){
 }
 // Edit lists lives here now (was a dashed "✎ Edit" chip at the end of every filter row)
 function listsSheet(){
-  const groups=[['Equipment',[['type','Types'],['status','Statuses']]],['Parts',[['category','Categories'],['stock','Stock labels']]],['Tasks',[['pri_category','Urgent categories'],['pri_status','Urgent statuses'],['priority','To-do priorities'],['todo_status','To-do statuses']]]];
+  const groups=[['Equipment',[['type','Types'],['status','Statuses']]],['Parts',[['category','Categories'],['stock','Stock labels']]],['To do & priority',[['pri_category','Priority categories'],['pri_status','Priority statuses'],['priority','To-do priorities'],['todo_status','To-do statuses']]]];
   modal(`<h2>Edit lists</h2><p class="mini">The choices shown in filters and forms.</p>${groups.map(([g,ks])=>`<div class="sub-h">${g}</div><div class="menu-list">${ks.map(([k,l])=>`<button data-k="${k}"><span class="grow">${l}</span>${ic('chevron-right',18)}</button>`).join('')}</div>`).join('')}
    <button class="btn block" id="x" style="margin-top:14px">Close</button>`);
   document.querySelectorAll('#modal [data-k]').forEach(b=>b.onclick=()=>listEditor(b.dataset.k,()=>{close();route();}));
@@ -706,11 +706,14 @@ function docSheet(e,d){
 }
 // ---------- Shop Parts page (loose parts not tied to a machine) ----------
 let PRI_OPEN=0;
-const TABS=[['eq','truck','Equipment','#/'],['parts','package','Parts','#/parts'],['tasks','list-checks','Tasks','#/tasks']];
+const TABS=[['eq','truck','Equipment','#/'],['parts','package','Parts','#/parts'],['todo','list-checks','To Do','#/todo'],['pri','priority','Priority','#/priority']];
 function tabbar(on){let t=$('#tabbar');if(!t){t=document.createElement('nav');t.id='tabbar';t.className='tabbar';t.setAttribute('aria-label','Main');document.body.appendChild(t);}
-  t.innerHTML=TABS.map(([k,i,l,h])=>`<a href="${h}" class="${k===on?'on':''}" ${k===on?'aria-current="page"':''}>${ic(i,24,k===on?2.25:1.75)}<span>${l}</span>${k==='tasks'?`<b class="tb-badge prict" aria-label="${PRI_OPEN} urgent" ${PRI_OPEN?'':'hidden'}>${PRI_OPEN>99?'99+':PRI_OPEN}</b>`:''}</a>`).join('');}
-// Tasks = one tab with two lists: Urgent (priority_items) and To do (todos). Same data, one place to look.
-const SEG=on=>{const tk=on==='todo'||on==='pri';tabbar(tk?'tasks':on);return tk?`<nav class="seg" aria-label="Task lists"><button class="${on==='pri'?'on':''}" onclick="location.hash='#/priority'">${ic('triangle-alert',18)}Urgent<b class="cnt prict" ${PRI_OPEN?'':'hidden'}>${PRI_OPEN>99?'99+':PRI_OPEN}</b></button><button class="${on==='todo'?'on':''}" onclick="location.hash='#/todo'">${ic('list',18)}To do</button></nav>`:'';};
+  t.innerHTML=TABS.map(([k,i,l,h])=>{
+    const mark=k==='pri'?`<i class="pri-ic" aria-hidden="true">!</i>`:ic(i,24,k===on?2.25:1.75);
+    const badge=k==='pri'?`<b class="prict" aria-label="${PRI_OPEN} open priority items" ${PRI_OPEN?'':'hidden'}>${PRI_OPEN>99?'99+':PRI_OPEN}</b>`:'';
+    return `<a href="${h}" class="${k===on?'on':''}${k==='pri'?' tab-pri':''}" ${k===on?'aria-current="page"':''}>${mark}<span>${l}</span>${badge}</a>`;
+  }).join('');}
+const SEG=on=>{tabbar(on);return '';};
 let loose=[],machParts=[];
 async function partsPage(){
   header('Fleet Files',false);
@@ -849,7 +852,7 @@ const prCls=p=>({high:'pr-high',normal:'pr-normal',low:'pr-low'})[((LISTS.roles|
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);};
 let todos=[];
 async function todoPage(){
-  header('Tasks',false);state.tview='todo';
+  header('To Do',false);state.tview='todo';
   state.tq=state.tq||'';state.tstat=state.tstat||'all';state.tpri=state.tpri||'all';
   app.innerHTML=SEG('todo')+`<div class="searchrow"><input class="search" id="tq" type="search" placeholder="Search to-dos" value="${esc(state.tq)}">${SELBTN('todo')}</div>
    <div class="chips" id="tsc"></div><div class="chips" id="tpc"></div><div id="list"><div class="empty">Loading…</div></div>
@@ -921,12 +924,12 @@ let pitems=[];
 function setPriCount(n){PRI_OPEN=n;document.querySelectorAll('.prict').forEach(b=>{b.textContent=n>99?'99+':n;b.setAttribute('aria-label',n+' open priority items');b.hidden=!n;});}
 async function refreshPriCount(){try{setPriCount((await api('/priority')).filter(t=>!piDone(t)).length);}catch(e){}}
 async function priorityPage(){
-  header('Tasks',false);state.tview='pri';
+  header('Priority',false);state.tview='pri';
   state.pq=state.pq||'';state.pstat=state.pstat||'all';state.pcat=state.pcat||'all';
-  app.innerHTML=SEG('pri')+`<div class="searchrow"><input class="search" id="pq" type="search" placeholder="Search urgent items" value="${esc(state.pq)}">${SELBTN('pri')}</div>
+  app.innerHTML=SEG('pri')+`<div class="searchrow"><input class="search" id="pq" type="search" placeholder="Search priority items" value="${esc(state.pq)}">${SELBTN('pri')}</div>
    ${isNative()?'<button class="btn block" id="remind" type="button">Remind me at 7:00 about open items</button>':''}
    <div class="chips" id="psc"></div><div class="chips" id="pcc"></div><div id="list"><div class="empty">Loading…</div></div>
-   <button class="btn primary fab pri-fab" data-perm="pri_add" id="add">${ic('plus',20,2.25)}Add urgent item</button>`;
+   <button class="btn primary fab pri-fab" data-perm="pri_add" id="add">${ic('plus',20,2.25)}Add priority item</button>`;
   $('#add').onclick=()=>priForm();
   let qt;$('#pq').oninput=e=>{state.pq=e.target.value;clearTimeout(qt);qt=setTimeout(drawPri,150);};
   const chipRow=(id,kind,key)=>{$(id).onclick=e=>{if(e.target.closest('[data-edit]'))return listEditor(kind,priorityPage);const b=e.target.closest('.chip');if(!b)return;state[key]=b.dataset.v;drawPri();};};
@@ -946,13 +949,13 @@ function drawPri(){if(!$('#psc'))return;
    .sort((a,b)=>piDone(a)-piDone(b)||(a.due_date||'9999').localeCompare(b.due_date||'9999')||b.created_at.localeCompare(a.created_at));
   const open=pitems.filter(t=>!piDone(t)).length,od=pitems.filter(t=>!piDone(t)&&t.due_date&&t.due_date<today()).length;setPriCount(open);
   if(isNative())syncPriorityReminder(pitems,false).catch(()=>{});
-  $('#list').innerHTML=`<div class="mini">${rows.length} of ${pitems.length} urgent items · ${open} open${od?` · <b style="color:var(--red)">${od} overdue</b>`:''}</div>`+
+  $('#list').innerHTML=`<div class="mini">${rows.length} of ${pitems.length} priority items · ${open} open${od?` · <b style="color:var(--red)">${od} overdue</b>`:''}</div>`+
    (rows.length?rows.map(t=>`<div class="tcard pcard ${piDone(t)?'done':''}" data-sel="priority" data-id="${t.id}">${X('priority',t.id,t.title)}
      <button class="tcheck" data-done="${t.id}" aria-label="${piDone(t)?'Mark not done':'Mark done'}">${piDone(t)?ic('check',16,3):''}</button>
      <div class="main"><div class="name">${esc(t.title)}</div>
       <div class="sub">${t.category?`<span class="badge b-pri">${esc(t.category)}</span>`:''}<span class="badge b-td">${esc(t.status||'')}</span>${t.due_date?`<span class="due ${!piDone(t)&&t.due_date<today()?'late':''}">Due ${fmtDate(t.due_date)}</span>`:''}</div>
       ${t.equipment_id&&t.equipment_name?`<button class="eqlink" data-eq="${t.equipment_id}">${ic('truck',15)} ${esc(t.equipment_name)}${t.equipment_unit?' · #'+esc(t.equipment_unit):''}</button>`:''}</div>
-     <div class="chev">${ic('chevron-right',20)}</div></div>`).join(''):`<div class="empty">${pitems.length?'No urgent items match.':'Nothing urgent. Tap “Add urgent item” for safety issues or breakdowns.'}</div>`);
+     <div class="chev">${ic('chevron-right',20)}</div></div>`).join(''):`<div class="empty">${pitems.length?'No priority items match.':'No priority items. Tap “Add priority item” for safety issues or breakdowns.'}</div>`);
   $('#list').onclick=e=>{const d=e.target.closest('[data-done]');if(d)return priDone(pitems.find(t=>t.id===+d.dataset.done));
     const q=e.target.closest('[data-eq]');if(q){location.hash='#/eq/'+q.dataset.eq;return;}
     const c=e.target.closest('.tcard');if(c)priDetail(pitems.find(t=>t.id===+c.dataset.id));};
@@ -982,7 +985,7 @@ async function priForm(t){
    <label for="pi_due">Due date (optional)</label><input id="pi_due" type="date" value="${esc(t.due_date)}">
    <div class="mini" style="margin-top:8px">${isNew?`Added by <b>${esc(store.name)}</b>`:`Added by <b>${esc(t.author||'—')}</b> · ${fmtTime(t.created_at)}`}</div>
    <div class="row" style="margin-top:16px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save</button></div>
-   ${isNew?'':'<button class="btn danger block" data-perm="pri_delete" id="del" style="margin-top:22px">Delete urgent item</button>'}`);
+   ${isNew?'':'<button class="btn danger block" data-perm="pri_delete" id="del" style="margin-top:22px">Delete priority item</button>'}`);
   $('#x').onclick=close;
   $('#s').onclick=async()=>{const b={title:$('#pi_title').value.trim(),notes:$('#pi_notes').value.trim(),status:pickVal('pi_status'),category:pickVal('pi_category'),equipment_id:$('#pi_eq').value||null,due_date:$('#pi_due').value||null,author:store.name};
     if(!b.title)return toast('Title is required');
