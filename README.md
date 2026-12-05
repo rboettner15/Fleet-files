@@ -129,20 +129,20 @@ When there are open priority items, the red Priority tab shows a yellow number i
 - **Who can delete:** ✕ and Select only show for people allowed to delete that kind of item (admins always; members per Settings → People toggles, by default parts only). The server checks this too (`POST /api/bulk-delete {kind, ids}` returns 403 otherwise).
 
 ## CREDITS (photos)
-All photos are from Wikimedia Commons, resized/cropped only, stored in `public/photos/`. Also shown in the app under Settings → Photo Credits.
+All photos are from Wikimedia Commons, stored in `public/photos/`. They are resized or cropped, and manufacturer marks were removed where a photo still showed one. Also shown in the app under Settings → Photo Credits.
 
-- **background (pit)**: U.S. Department of Agriculture, photo by Lance Cheung, Public domain (US federal government work). Electric shovel loading a Cat haul truck in an open-pit coal mine near Wright, Wyoming — https://commons.wikimedia.org/wiki/File:20190802-OSEC-LSC-0598_(48443511726).jpg (cropped/resized to `public/photos/pit-mobile.webp` and `pit-desktop.webp`; used as the fixed full-screen app background)
-- **header photo** (`header-semis.webp`, top bar behind “Fleet Files” on every page, v13): Leif Skoogfors / FEMA, Public domain (US federal government work) — “Trucks lined up at a FEMA staging area in Houston, TX”, Sept 20, 2008. https://commons.wikimedia.org/wiki/File:FEMA_-_38565_-_Trucks_lined_up_at_a_FEMA_staging_area_in_Houston,_TX.jpg — cropped to a wide strip, 1290×322 WebP (~54 KB) with a dark gradient for readability; cached offline by the service worker.
-- **app icon** (`apple-touch-icon.png`, `icon-192/512.png`, `favicon.*`, and the iOS 1024 icon): NPS Photo (U.S. National Park Service, via NPGallery), Public domain — square crop of “A line of construction equipment rests on a sunny Sunday” — https://commons.wikimedia.org/wiki/File:A_line_of_construction_equipment_rests_on_a_sunny_Sunday_(ae83b17d-7fe8-4085-9b0e-cd91accd36c3).JPG
-- **hero**: Tiia Monto, CC BY-SA 3.0 — https://commons.wikimedia.org/wiki/File:Excavator_and_mountains.jpg
-- **excavator**: Isaac Wedin, CC BY 2.0 — https://commons.wikimedia.org/wiki/File:Excavating_in_Soldotna.jpg
-- **loader**: Syced, CC0 — https://commons.wikimedia.org/wiki/File:Komatsu_WA500_wheel_loader_for_gravel_mining.jpg
-- **dozer**: Timothy A. Gonsalves, CC BY-SA 4.0 — https://commons.wikimedia.org/wiki/File:Bulldozer_Snow_Clearance_Shinko_La_Lungnak_Jun24_A7CR_00326.jpg
-- **dump-truck**: Wikideas1, CC0 — https://commons.wikimedia.org/wiki/File:Articulated_hauler.jpg
-- **truck**: Tony Webster, CC BY 2.0 — https://commons.wikimedia.org/wiki/File:Ford_F-150_Pickup_Truck_in_the_Wyoming_Mountains.jpg
-- **trailer**: BLM Oregon & Washington, CC BY 2.0 — https://commons.wikimedia.org/wiki/File:Heavy_Equipment-_Bulldozer_-_52358097054.jpg
-- **generator**: Bryansfiles, CC BY-SA 3.0 — https://commons.wikimedia.org/wiki/File:Caterpillar_Diesel_Generators.JPG
-- **other**: Oregon Department of Transportation, CC BY 2.0 — https://commons.wikimedia.org/wiki/File:Ashland_Emergency_Ramp_Construction_(51845828325).jpg
+- **background (pit)**: U.S. Department of Agriculture, photo by Lance Cheung, Public domain (US federal government work). Electric shovel loading a haul truck in an open-pit coal mine near Wright, Wyoming — https://commons.wikimedia.org/wiki/File:20190802-OSEC-LSC-0598_(48443511726).jpg (cropped/resized to `public/photos/pit-mobile.webp` and `pit-desktop.webp`; the Caterpillar word on the canopy was removed; used as the fixed full-screen app background)
+- **header photo** (`header-semis.webp`, top bar behind “Fleet Files” on every page): Greg Henshall / FEMA, Public domain (US federal government work) — “Debris trucks lined up for work in Iowa”. https://commons.wikimedia.org/wiki/File:FEMA_-_36569_-_Debris_trucks_lined_up_for_work_in_Iowa.jpg — cropped to the bed of one orange debris truck, 1290×322 WebP, with manufacturer names out of frame and a dark gradient for readability; cached offline by the service worker.
+- **app icon** (`apple-touch-icon.png`, `icon-192/512.png`, `favicon.*`, and the iOS 1024 icon): U.S. Navy photo by Photographer’s Mate 3rd Class Ronald Gutridge, Public domain — square crop of a tractor-scraper at Naval Mobile Construction Battalion 4, Okinawa, 27 Dec 2005. https://commons.wikimedia.org/wiki/File:US_Navy_051227-N-3560G-001_Equipment_Operator_3rd_Class_Braden_Coffin_of_Naval_Mobile_Construction_Battalion_Four_(NMCB-4)_prepares_to_finish_his_operator%27s_qualification.jpg — the 1024 icon is opaque RGB (no alpha).
+- **hero**: U.S. Navy, Public domain — the same Robertson Barracks excavator as the excavator photo, in a taller crop. https://commons.wikimedia.org/wiki/File:US_Navy_070521-F-8678B-073_Equipment_Operator_2nd_Class_Francis_J._Villareal_trains_on_the_excavator_at_Robertson_Barracks_Driver_Training_Area,_Australia.jpg
+- **excavator**: U.S. Navy, Public domain — excavator training at Robertson Barracks, Darwin, Australia, 21 May 2007. Same file as hero.
+- **loader**: U.S. Navy photo by Mass Communication Specialist 2nd Class Patrick W. Mullen III, Public domain — up-armored front-end loader, Helmand Province, 31 March 2009. https://commons.wikimedia.org/wiki/File:US_Navy_090330-N-8547M-020_A_Seabee_assigned_to_Naval_Mobile_Construction_Battalion_(NMCB)_5_uses_an_up-armored_front-end_loader_to_fill_a_HESCO_barrier.jpg
+- **dozer**: Timothy A. Gonsalves, CC BY-SA 4.0 — https://commons.wikimedia.org/wiki/File:Bulldozer_Snow_Clearance_Shinko_La_Lungnak_Jun24_A7CR_00326.jpg — the model marking on the hood was removed.
+- **dump-truck**: Wikideas1, CC0 — https://commons.wikimedia.org/wiki/File:Articulated_hauler.jpg — unchanged; no manufacturer name in the frame.
+- **truck**: Tony Webster, CC BY 2.0 — https://commons.wikimedia.org/wiki/File:Ford_F-150_Pickup_Truck_in_the_Wyoming_Mountains.jpg — the grille badge was removed. The Commons title is kept for attribution.
+- **trailer**: Georg Pik, CC0 — lowboy trailer in the snow, cropped to the deck and wheels. https://commons.wikimedia.org/wiki/File:Flatbed_semi-trailer_truck,_Russia.jpg
+- **generator**: LukaszKatlewa, CC BY-SA 3.0 — trailer-mounted generator with the engine bay open. https://commons.wikimedia.org/wiki/File:Mobile_electric_generator.jpg
+- **other**: Petty Officer 2nd Class Jordan Miller, Public domain — wheeled excavator at Camp America, Guantanamo. https://commons.wikimedia.org/wiki/File:Seabees_working_Guantanamo_DVIDS368282.jpg
 
 CC BY-SA / CC BY photos require attribution (given above and in the app).
 
@@ -159,7 +159,7 @@ Test images in `test/` were drawn with Python/Pillow for testing (not real photo
 
 ## Demo mode
 - **In-app:** tap **Try the demo** on the login screen. It loads the sample shop records, and all changes stay in this browser's localStorage, so the server DB is never touched. Use **Reset demo** or **Exit** in the yellow banner. App Review can use Try Demo with no account. Support is on the login screen and in Account.
-- **Standalone file:** `demo/FleetFiles-Demo.html` is a single offline file of about 1.65 MB that needs no server. Open it from Files, a chat attachment, or any computer. Rebuild it with `python3 build-demo.py`.
+- **Standalone file:** `demo/FleetFiles-Demo.html` is a single offline file of about 2.9 MB that needs no server. Open it from Files, a chat attachment, or any computer. Rebuild it with `python3 build-demo.py`.
 
 ## Design system v1 (Nov 2026)
 One look across every screen. Tokens live in `public/ds.css` (loaded after `style.css`, which it overrides); icons in `public/icons.js`.
@@ -168,6 +168,6 @@ One look across every screen. Tokens live in `public/ds.css` (loaded after `styl
 - **Icons:** Lucide line icons (ISC, `public/LICENSE-lucide.txt`), 2px stroke, round caps, `currentColor`, 20px inline / 24px nav. No emoji in UI chrome.
 - **Spacing/shape:** 4pt scale (4, 8, 12, 16, 20, 24, 32, 40), 16px page gutter, 12px between cards. Radius 6 (tags) / 10 (inputs, buttons) / 14 (cards) / 20 (sheets) / pill (status, FAB). Dark mode separates with surface steps + 1px borders; light mode adds a soft card shadow.
 - **Motion:** press 120ms scale .98, state changes 180ms, sheets 240ms slide-up, easing `cubic-bezier(.2,0,0,1)`; all reduced under `prefers-reduced-motion`.
-- **Appearance:** Account → Appearance: Auto (follows the phone), Light, Dark. Stored per device (`localStorage.ff_theme`). Header keeps the real semi-truck photo in both modes; sign-in keeps the real pit photo.
-- **Navigation:** bottom tab bar with four tabs: **Equipment · Parts · To Do · Priority**. Priority is its own red tab with a red exclamation mark. When the priority list is not empty, the open count sits in that tab’s corner, inside the same box. `#/todo`, `#/priority`, and `#/tasks` still open those lists. The account button is people, edit lists, appearance, photo credits, support, Privacy & Data, sign out, and delete account. The dashed “✎ Edit” chips moved to Account → Edit lists. List cards no longer carry ✕; delete from the item's Edit screen or with Select. The machine sub-tab stays **Procedures** (checklists and manuals). Offline shell cache is `fleet-files-v23`.
-- **App icon:** the home-screen and iOS icon are the real photo of equipment lined up. The amber two-stripe mark is only in the FLEET FILES wordmark. The semi-truck header and the pit sign-in photo stay.
+- **Appearance:** Account → Appearance: Auto (follows the phone), Light, Dark. Stored per device (`localStorage.ff_theme`). Header keeps the real debris-truck photo in both modes; sign-in keeps the real pit photo.
+- **Navigation:** bottom tab bar with four tabs: **Equipment · Parts · To Do · Priority**. Priority is its own red tab with a red exclamation mark. When the priority list is not empty, the open count sits in that tab’s corner, inside the same box. `#/todo`, `#/priority`, and `#/tasks` still open those lists. The account button is people, edit lists, appearance, photo credits, support, Privacy & Data, sign out, and delete account. The dashed “✎ Edit” chips moved to Account → Edit lists. List cards no longer carry ✕; delete from the item's Edit screen or with Select. The machine sub-tab stays **Procedures** (checklists and manuals). Offline shell cache is `fleet-files-v24`.
+- **App icon:** the home-screen and iOS icon are a real photo of a tractor-scraper. The amber two-stripe mark is only in the FLEET FILES wordmark. The debris-truck header and the pit sign-in photo stay.
