@@ -5,23 +5,23 @@
     "author": "U.S. Department of Agriculture (photo by Lance Cheung)",
     "license": "Public domain",
     "license_url": "https://commons.wikimedia.org/wiki/File:20190802-OSEC-LSC-0598_(48443511726).jpg",
-    "credit": "Open-pit coal mine, Thunder Basin National Grassland, near Wright, Wyoming (2019). The manufacturer word on the canopy was removed."
+    "credit": "Open-pit coal mine, Thunder Basin National Grassland, near Wright, Wyoming (2019). The bed-rail word and the model badge were removed and matched to the surrounding paint. Fleet numbers stay."
   },
   "hero": {
-    "title": "US Navy 070521-F-8678B-073 Equipment Operator 2nd Class Francis J. Villareal trains on the excavator at Robertson Barracks Driver Training Area, Australia.jpg",
-    "page": "https://commons.wikimedia.org/wiki/File:US_Navy_070521-F-8678B-073_Equipment_Operator_2nd_Class_Francis_J._Villareal_trains_on_the_excavator_at_Robertson_Barracks_Driver_Training_Area,_Australia.jpg",
-    "author": "U.S. Navy",
-    "license": "Public domain",
-    "license_url": "https://commons.wikimedia.org/wiki/File:US_Navy_070521-F-8678B-073_Equipment_Operator_2nd_Class_Francis_J._Villareal_trains_on_the_excavator_at_Robertson_Barracks_Driver_Training_Area,_Australia.jpg",
-    "credit": "Excavator training at Robertson Barracks, Darwin, Australia, 21 May 2007 (cropped)"
+    "title": "Excavator in Brittany France.JPG",
+    "page": "https://commons.wikimedia.org/wiki/File:Excavator_in_Brittany_France.JPG",
+    "author": "DocteurCosmos",
+    "license": "CC BY-SA 3.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+    "credit": "Bright-daylight civilian excavator boom. The crop leaves the body lettering out of frame, and the boom sticker was removed."
   },
   "excavator": {
-    "title": "US Navy 070521-F-8678B-073 Equipment Operator 2nd Class Francis J. Villareal trains on the excavator at Robertson Barracks Driver Training Area, Australia.jpg",
-    "page": "https://commons.wikimedia.org/wiki/File:US_Navy_070521-F-8678B-073_Equipment_Operator_2nd_Class_Francis_J._Villareal_trains_on_the_excavator_at_Robertson_Barracks_Driver_Training_Area,_Australia.jpg",
-    "author": "U.S. Navy",
-    "license": "Public domain",
-    "license_url": "https://commons.wikimedia.org/wiki/File:US_Navy_070521-F-8678B-073_Equipment_Operator_2nd_Class_Francis_J._Villareal_trains_on_the_excavator_at_Robertson_Barracks_Driver_Training_Area,_Australia.jpg",
-    "credit": "Excavator training at Robertson Barracks, Darwin, Australia, 21 May 2007 (cropped)"
+    "title": "Excavator in Brittany France.JPG",
+    "page": "https://commons.wikimedia.org/wiki/File:Excavator_in_Brittany_France.JPG",
+    "author": "DocteurCosmos",
+    "license": "CC BY-SA 3.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+    "credit": "Bright-daylight civilian excavator boom. The crop leaves the body lettering out of frame, and the boom sticker was removed."
   },
   "loader": {
     "title": "Radlader Schaufel.JPG",
@@ -29,7 +29,7 @@
     "author": "TeWeBs",
     "license": "CC BY-SA 4.0",
     "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
-    "credit": "Wheel-loader bucket and front tire on a civilian jobsite. Cropped so the cab lettering is out of frame."
+    "credit": "Wheel-loader bucket. Cropped to the bucket interior so the background cars and the cab lettering are out of frame."
   },
   "dozer": {
     "title": "Buldožer v Vrhpolju.jpg",
@@ -45,15 +45,15 @@
     "author": "Wikideas1",
     "license": "CC0",
     "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
-    "credit": "Aerial jobsite with an articulated hauler, a dozer, and a backhoe. Manufacturer names on the machines were removed."
+    "credit": "Aerial jobsite with an articulated hauler, a dozer, and a backhoe. Manufacturer names were removed, the car's rear plate was removed, and the operator in the cab was softened."
   },
   "truck": {
-    "title": "Ford F-150 Pickup Truck in the Wyoming Mountains.jpg",
-    "page": "https://commons.wikimedia.org/wiki/File:Ford_F-150_Pickup_Truck_in_the_Wyoming_Mountains.jpg",
-    "author": "Tony Webster",
-    "license": "CC BY 2.0",
-    "license_url": "https://creativecommons.org/licenses/by/2.0",
-    "credit": "Pickup truck in the Wyoming mountains. The grille badge was removed."
+    "title": "Atlanta - generic 23.JPG",
+    "page": "https://commons.wikimedia.org/wiki/File:Atlanta_-_generic_23.JPG",
+    "author": "Piotrus",
+    "license": "CC BY-SA 3.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+    "credit": "Service body of a work truck. The cab, grille, and markings are out of frame. The Commons title is kept for attribution."
   },
   "trailer": {
     "title": "Flatbed semi-trailer truck, Russia.jpg",
@@ -93,6 +93,6 @@
     "author": "Nalson-driving28",
     "license": "CC BY-SA 4.0",
     "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
-    "credit": "Rollers and a backhoe at a road job on Gordon Highway, Augusta. Cropped to the row of machines."
+    "credit": "Loader bucket, tires, and a roller at a road job on Gordon Highway, Augusta. Cropped below the machine names."
   }
 }
