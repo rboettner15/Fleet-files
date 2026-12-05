@@ -24,20 +24,20 @@
     "credit": "Excavator training at Robertson Barracks, Darwin, Australia, 21 May 2007 (cropped)"
   },
   "loader": {
-    "title": "US Navy 090330-N-8547M-020 A Seabee assigned to Naval Mobile Construction Battalion (NMCB) 5 uses an up-armored front-end loader to fill a HESCO barrier.jpg",
-    "page": "https://commons.wikimedia.org/wiki/File:US_Navy_090330-N-8547M-020_A_Seabee_assigned_to_Naval_Mobile_Construction_Battalion_(NMCB)_5_uses_an_up-armored_front-end_loader_to_fill_a_HESCO_barrier.jpg",
-    "author": "U.S. Navy (Mass Communication Specialist 2nd Class Patrick W. Mullen III)",
-    "license": "Public domain",
-    "license_url": "https://commons.wikimedia.org/wiki/File:US_Navy_090330-N-8547M-020_A_Seabee_assigned_to_Naval_Mobile_Construction_Battalion_(NMCB)_5_uses_an_up-armored_front-end_loader_to_fill_a_HESCO_barrier.jpg",
-    "credit": "Up-armored front-end loader filling a barrier, Helmand Province, 31 March 2009 (cropped)"
-  },
-  "dozer": {
-    "title": "Bulldozer Snow Clearance Shinko La Lungnak Jun24 A7CR 00326.jpg",
-    "page": "https://commons.wikimedia.org/wiki/File:Bulldozer_Snow_Clearance_Shinko_La_Lungnak_Jun24_A7CR_00326.jpg",
-    "author": "Timothy A. Gonsalves",
+    "title": "Radlader Schaufel.JPG",
+    "page": "https://commons.wikimedia.org/wiki/File:Radlader_Schaufel.JPG",
+    "author": "TeWeBs",
     "license": "CC BY-SA 4.0",
     "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
-    "credit": "Own work. The model marking on the hood was removed."
+    "credit": "Wheel-loader bucket and front tire on a civilian jobsite. Cropped so the cab lettering is out of frame."
+  },
+  "dozer": {
+    "title": "Buldožer v Vrhpolju.jpg",
+    "page": "https://commons.wikimedia.org/wiki/File:Buldo%C5%BEer_v_Vrhpolju.jpg",
+    "author": "BojanM79",
+    "license": "CC0",
+    "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "credit": "Pale yellow dozer at Vrhpolje, Slovenia. Wider crop of the same photograph as the app icon; the cab plaque is out of frame."
   },
   "dump-truck": {
     "title": "Articulated hauler.jpg",
@@ -45,7 +45,7 @@
     "author": "Wikideas1",
     "license": "CC0",
     "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
-    "credit": "Own work"
+    "credit": "Aerial jobsite with an articulated hauler, a dozer, and a backhoe. Manufacturer names on the machines were removed."
   },
   "truck": {
     "title": "Ford F-150 Pickup Truck in the Wyoming Mountains.jpg",
@@ -64,35 +64,35 @@
     "credit": "Lowboy trailer in the snow (cropped to the deck and wheels)"
   },
   "generator": {
-    "title": "Mobile electric generator.jpg",
-    "page": "https://commons.wikimedia.org/wiki/File:Mobile_electric_generator.jpg",
-    "author": "LukaszKatlewa",
+    "title": "2mW generator.jpg",
+    "page": "https://commons.wikimedia.org/wiki/File:2mW_generator.jpg",
+    "author": "Kinsleyanalytics",
     "license": "CC BY-SA 3.0",
     "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
-    "credit": "Trailer-mounted generator with the engine bay open (cropped)"
+    "credit": "Enclosed generator on a sandy jobsite under a clear sky (cropped)."
   },
   "other": {
-    "title": "Seabees working Guantanamo DVIDS368282.jpg",
-    "page": "https://commons.wikimedia.org/wiki/File:Seabees_working_Guantanamo_DVIDS368282.jpg",
-    "author": "Petty Officer 2nd Class Jordan Miller",
-    "license": "Public domain",
-    "license_url": "https://commons.wikimedia.org/wiki/File:Seabees_working_Guantanamo_DVIDS368282.jpg",
-    "credit": "Wheeled excavator taking down a hut at Camp America, Guantanamo, 14 Feb (cropped)"
+    "title": "Bager 2.jpg",
+    "page": "https://commons.wikimedia.org/wiki/File:Bager_2.jpg",
+    "author": "Andrej Danković",
+    "license": "CC BY 3.0",
+    "license_url": "https://creativecommons.org/licenses/by/3.0",
+    "credit": "Wheeled excavator on a city street, seen from the rear (cropped)."
   },
   "app-icon": {
-    "title": "US Navy 051227-N-3560G-001 Equipment Operator 3rd Class Braden Coffin of Naval Mobile Construction Battalion Four (NMCB-4) prepares to finish his operator's qualification.jpg",
-    "page": "https://commons.wikimedia.org/wiki/File:US_Navy_051227-N-3560G-001_Equipment_Operator_3rd_Class_Braden_Coffin_of_Naval_Mobile_Construction_Battalion_Four_(NMCB-4)_prepares_to_finish_his_operator%27s_qualification.jpg",
-    "author": "U.S. Navy (Photographer's Mate 3rd Class Ronald Gutridge)",
-    "license": "Public domain",
-    "license_url": "https://commons.wikimedia.org/wiki/File:US_Navy_051227-N-3560G-001_Equipment_Operator_3rd_Class_Braden_Coffin_of_Naval_Mobile_Construction_Battalion_Four_(NMCB-4)_prepares_to_finish_his_operator%27s_qualification.jpg",
-    "credit": "Tractor-scraper, Naval Mobile Construction Battalion 4, Okinawa, 27 Dec 2005 (cropped square for the app icon)"
+    "title": "Buldožer v Vrhpolju.jpg",
+    "page": "https://commons.wikimedia.org/wiki/File:Buldo%C5%BEer_v_Vrhpolju.jpg",
+    "author": "BojanM79",
+    "license": "CC0",
+    "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "credit": "Pale yellow civilian dozer at Vrhpolje, Slovenia, cropped square for the app icon. No people, plates, or readable marks in the frame."
   },
   "header": {
-    "title": "FEMA - 36569 - Debris trucks lined up for work in Iowa.jpg",
-    "page": "https://commons.wikimedia.org/wiki/File:FEMA_-_36569_-_Debris_trucks_lined_up_for_work_in_Iowa.jpg",
-    "author": "Greg Henshall / FEMA",
-    "license": "Public domain",
-    "license_url": "https://commons.wikimedia.org/wiki/File:FEMA_-_36569_-_Debris_trucks_lined_up_for_work_in_Iowa.jpg",
-    "credit": "Debris trucks lined up for work in Iowa. Wide crop of one truck bed, with manufacturer names out of frame."
+    "title": "Construction vehicles near Gordon Hwy at Barton Chapel Rd.jpg",
+    "page": "https://commons.wikimedia.org/wiki/File:Construction_vehicles_near_Gordon_Hwy_at_Barton_Chapel_Rd.jpg",
+    "author": "Nalson-driving28",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "credit": "Rollers and a backhoe at a road job on Gordon Highway, Augusta. Cropped to the row of machines."
   }
 }
