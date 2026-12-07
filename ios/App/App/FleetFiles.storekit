@@ -87,7 +87,7 @@
           },
           "localizations" : [
             {
-              "description" : "Monthly subscription for one Fleet Files shop.",
+              "description" : "Monthly plan for one Fleet Files shop.",
               "displayName" : "Fleet Files Shop",
               "locale" : "en_US"
             }

@@ -49,7 +49,11 @@ public class FleetBillingPlugin: CAPPlugin, CAPBridgedPlugin {
                     call.reject("Product not found")
                     return
                 }
-                call.resolve(Self.productPayload(product))
+                var eligible = false
+                if let subscription = product.subscription {
+                    eligible = await subscription.isEligibleForIntroOffer
+                }
+                call.resolve(Self.productPayload(product, eligible: eligible))
             } catch {
                 call.reject("Could not load the subscription")
             }
@@ -180,7 +184,7 @@ public class FleetBillingPlugin: CAPPlugin, CAPBridgedPlugin {
         return data
     }
 
-    private static func productPayload(_ product: Product) -> [String: Any] {
+    private static func productPayload(_ product: Product, eligible: Bool) -> [String: Any] {
         var period = ""
         if let subscription = product.subscription {
             switch subscription.subscriptionPeriod.unit {
@@ -196,6 +200,7 @@ public class FleetBillingPlugin: CAPPlugin, CAPBridgedPlugin {
             "displayName": product.displayName,
             "displayPrice": product.displayPrice,
             "period": period,
+            "eligibleForIntroOffer": eligible,
         ]
     }
 }

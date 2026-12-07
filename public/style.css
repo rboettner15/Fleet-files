@@ -87,6 +87,7 @@ body.login-bg .login{padding-top:24vh}
 #demobar{position:relative;z-index:4;display:flex;align-items:center;gap:8px;background:repeating-linear-gradient(-45deg,#f5b301 0 14px,#e0a200 14px 28px);color:#111;font-family:"Oxanium",sans-serif;font-weight:700;font-size:14px;padding:6px calc(10px + var(--sr)) 6px calc(10px + var(--sl))}
 #demobar span{flex:1;background:#111;color:#f5b301;padding:6px 10px;border-radius:6px;letter-spacing:.5px}
 #demobar button{min-height:40px;border:0;border-radius:8px;background:#111;color:#fff;font-weight:800;padding:0 10px;font-size:14px}
+#planbar{position:relative;z-index:4;display:flex;align-items:center;padding:8px calc(10px + var(--sr)) 8px calc(10px + var(--sl))}
 .demo-btn{border:2px solid var(--yellow);background:rgba(10,14,19,.7);color:var(--yellow)}
 /* v4 Procedures */
 .tab{font-size:13px;letter-spacing:0;padding:0 2px}

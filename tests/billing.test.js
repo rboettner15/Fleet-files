@@ -338,28 +338,133 @@ describe('billing and sign-in', { concurrency: 1, timeout: 120000 }, () => {
     assert.match(src, /id="demo"/);
     assert.match(src, /Try the demo/);
     const sw = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
-    assert.match(sw, /fleet-files-v27/);
-    assert.doesNotMatch(sw, /fleet-files-v26/);
+    assert.match(sw, /fleet-files-v28/);
+    assert.doesNotMatch(sw, /fleet-files-v27/);
   });
 });
 
 describe('enforced billing', { concurrency: 1, timeout: 120000 }, () => {
-  it('locks an expired shop only when BILLING_ENFORCED is on', async () => {
-    const ctx = await boot({ billingEnforced: true });
+  async function shopLogin(ctx, name, pin, code) {
+    return send(ctx.base, '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, pin, shop: code || '' }) });
+  }
+  async function makeShop(ctx, name) {
+    const res = await send(ctx.base, '/api/shops', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ shopName: name, name: 'Ada', pin: '1357' }),
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.j));
+    const row = ctx.srv.get('SELECT * FROM shops WHERE code=?', [res.j.shop.code]);
+    return { token: res.j.token, shop: res.j.shop, row };
+  }
+
+  it('keeps shop 1 open with an empty exempt list, even when expired', async () => {
+    const ctx = await boot({ billingEnforced: true, billingExempt: '' });
     try {
-      const login = await send(ctx.base, '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Robert', pin: PIN }) });
+      const login = await shopLogin(ctx, 'Robert', PIN);
       assert.equal(login.status, 200);
-      ctx.srv.db.run("UPDATE shops SET billing_status='expired' WHERE id=1");
-      const blocked = await send(ctx.base, '/api/equipment', { headers: { 'x-session': login.j.token } });
+      for (const st of ['none', 'expired', 'revoked', 'trial', 'active', 'grace']) {
+        ctx.srv.db.run('UPDATE shops SET billing_status=? WHERE id=1', [st]);
+        const me = await send(ctx.base, '/api/me', { headers: { 'x-session': login.j.token } });
+        assert.equal(me.status, 200, st);
+        assert.equal(me.j.shop.billing_exempt, true, st);
+        assert.equal(me.j.shop.subscribe_prompt, false, st);
+        assert.equal(me.j.shop.billing_enforced, true);
+        assert.equal((await send(ctx.base, '/api/equipment', { headers: { 'x-session': login.j.token } })).status, 200, st);
+      }
+    } finally {
+      await ctx.srv.close();
+      fs.rmSync(ctx.dir, { recursive: true, force: true });
+    }
+  });
+
+  it('exempts a shop id or shop code from the env list and gates a non-exempt none shop', async () => {
+    const byId = await boot({ billingEnforced: true, billingExempt: '2' });
+    try {
+      const made = await makeShop(byId, 'Id Yard');
+      assert.equal(made.row.id, 2);
+      assert.equal(made.shop.billing_status, 'none');
+      assert.equal(made.shop.subscribe_prompt, false);
+      assert.equal(made.shop.billing_exempt, true);
+      assert.equal((await send(byId.base, '/api/equipment', { headers: { 'x-session': made.token } })).status, 200);
+      const other = await makeShop(byId, 'Open Yard');
+      assert.notEqual(other.row.id, 2);
+      assert.equal(other.shop.subscribe_prompt, true);
+      assert.equal(other.shop.billing_exempt, false);
+      const blocked = await send(byId.base, '/api/equipment', { headers: { 'x-session': other.token } });
       assert.equal(blocked.status, 402);
-      const me = await send(ctx.base, '/api/me', { headers: { 'x-session': login.j.token } });
+      assert.equal(blocked.j.subscribe_prompt, true);
+      const me = await send(byId.base, '/api/me', { headers: { 'x-session': other.token } });
       assert.equal(me.status, 200);
-      ctx.srv.db.run("UPDATE shops SET billing_status='revoked' WHERE id=1");
-      assert.equal((await send(ctx.base, '/api/equipment', { headers: { 'x-session': login.j.token } })).status, 402);
-      ctx.srv.db.run("UPDATE shops SET billing_status='active' WHERE id=1");
-      assert.equal((await send(ctx.base, '/api/equipment', { headers: { 'x-session': login.j.token } })).status, 200);
-      const cfg = await send(ctx.base, '/api/config');
+      const cfg = await send(byId.base, '/api/config');
+      assert.equal(cfg.status, 200);
       assert.equal(cfg.j.billing_enforced, true);
+      const tx = await send(byId.base, '/api/billing/transaction', { method: 'POST', headers: { 'content-type': 'application/json', 'x-session': other.token }, body: JSON.stringify({ signedTransaction: 'nope' }) });
+      assert.equal(tx.status, 400);
+      const del = await send(byId.base, '/api/shop', { method: 'DELETE', headers: { 'content-type': 'application/json', 'x-session': other.token }, body: JSON.stringify({ pin: '0000' }) });
+      assert.notEqual(del.status, 402);
+      assert.equal(del.status, 401);
+      const out = await send(byId.base, '/api/logout', { method: 'POST', headers: { 'x-session': other.token } });
+      assert.equal(out.status, 200);
+    } finally {
+      await byId.srv.close();
+      fs.rmSync(byId.dir, { recursive: true, force: true });
+    }
+
+    const byCode = await boot({ billingEnforced: true, billingExempt: 'crew-code' });
+    try {
+      const made = await makeShop(byCode, 'Code Yard');
+      byCode.srv.db.run('UPDATE shops SET code=? WHERE id=?', ['crew-code', made.row.id]);
+      const login = await shopLogin(byCode, 'Ada', '1357', 'crew-code');
+      assert.equal(login.status, 200, JSON.stringify(login.j));
+      assert.equal(login.j.shop.billing_exempt, true);
+      assert.equal(login.j.shop.subscribe_prompt, false);
+      assert.equal((await send(byCode.base, '/api/equipment', { headers: { 'x-session': login.j.token } })).status, 200);
+      const outsider = await makeShop(byCode, 'Locked Yard');
+      assert.equal(outsider.shop.billing_status, 'none');
+      assert.equal(outsider.shop.subscribe_prompt, true);
+      assert.equal((await send(byCode.base, '/api/equipment', { headers: { 'x-session': outsider.token } })).status, 402);
+      for (const st of ['trial', 'active', 'grace']) {
+        byCode.srv.db.run('UPDATE shops SET billing_status=? WHERE id=?', [st, outsider.row.id]);
+        const again = await send(byCode.base, '/api/me', { headers: { 'x-session': outsider.token } });
+        assert.equal(again.j.shop.subscribe_prompt, false, st);
+        assert.equal((await send(byCode.base, '/api/equipment', { headers: { 'x-session': outsider.token } })).status, 200, st);
+      }
+      byCode.srv.db.run("UPDATE shops SET billing_status='expired' WHERE id=?", [outsider.row.id]);
+      assert.equal((await send(byCode.base, '/api/me', { headers: { 'x-session': outsider.token } })).j.shop.subscribe_prompt, true);
+      assert.equal((await send(byCode.base, '/api/equipment', { headers: { 'x-session': outsider.token } })).status, 402);
+      const person = await send(byCode.base, '/api/people', { method: 'POST', headers: { 'content-type': 'application/json', 'x-session': outsider.token }, body: JSON.stringify({ name: 'Sam', pin: '9753', role: 'member' }) });
+      assert.equal(person.status, 402);
+      byCode.srv.db.run("UPDATE shops SET billing_status='active' WHERE id=?", [outsider.row.id]);
+      const added = await send(byCode.base, '/api/people', { method: 'POST', headers: { 'content-type': 'application/json', 'x-session': outsider.token }, body: JSON.stringify({ name: 'Sam', pin: '9753', role: 'member' }) });
+      assert.equal(added.status, 201, JSON.stringify(added.j));
+      byCode.srv.db.run("UPDATE shops SET billing_status='none' WHERE id=?", [outsider.row.id]);
+      const member = await shopLogin(byCode, 'Sam', '9753', outsider.shop.code);
+      assert.equal(member.status, 200, JSON.stringify(member.j));
+      assert.equal(member.j.user.is_owner, false);
+      assert.equal(member.j.shop.subscribe_prompt, true);
+      assert.equal((await send(byCode.base, '/api/me', { headers: { 'x-session': member.j.token } })).status, 200);
+      assert.equal((await send(byCode.base, '/api/equipment', { headers: { 'x-session': member.j.token } })).status, 402);
+      assert.equal((await send(byCode.base, '/api/logout', { method: 'POST', headers: { 'x-session': member.j.token } })).status, 200);
+    } finally {
+      await byCode.srv.close();
+      fs.rmSync(byCode.dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not gate any status while enforcement is off', async () => {
+    const ctx = await boot({ billingEnforced: false, billingExempt: '' });
+    try {
+      const made = await makeShop(ctx, 'Quiet Yard');
+      for (const st of ['none', 'expired', 'revoked', 'trial', 'active', 'grace']) {
+        ctx.srv.db.run('UPDATE shops SET billing_status=? WHERE id=?', [st, made.row.id]);
+        const me = await send(ctx.base, '/api/me', { headers: { 'x-session': made.token } });
+        assert.equal(me.j.shop.billing_enforced, false);
+        assert.equal(me.j.shop.subscribe_prompt, false, st);
+        assert.equal((await send(ctx.base, '/api/equipment', { headers: { 'x-session': made.token } })).status, 200, st);
+      }
+      const page = await send(ctx.base, '/support');
+      assert.match(page.j.raw, /Subscriptions are purchased in the Fleet Files iPhone app\./);
     } finally {
       await ctx.srv.close();
       fs.rmSync(ctx.dir, { recursive: true, force: true });
