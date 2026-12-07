@@ -20,7 +20,7 @@ const fmtTime=d=>new Date(d).toLocaleString(undefined,{month:'short',day:'numeri
 const sc=s=>{const r=((LISTS.roles||{}).status||{})[s];return r==='ok'?'in-service':r==='shop'?'in-shop':r==='down'?'down':'custom';};
 // ---------- Privacy (App Store 5.1.1) ----------
 const PRIVACY_URL=(location.protocol==='http:'||location.protocol==='https:')&&!window.FF_STANDALONE?'/privacy':'https://fleet-files.onrender.com/privacy';
-const PRIVACY_LINK=t=>`<a href="${PRIVACY_URL}" target="_blank" rel="noopener" style="color:var(--yellow)">${t||'Privacy Policy'}</a>`;
+const PRIVACY_LINK=t=>`<a href="${PRIVACY_URL}" target="_blank" rel="noopener">${t||'Privacy Policy'}</a>`;
 const UPLOAD_NOTE='<div class="mini upnote" style="margin-top:6px">Photos and files you add are saved to your shop’s records and can be seen by everyone in your shop.</div>';
 function toast(m){if(m==null||m===''||m==='billing-gate')return;const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(t._t);t._t=setTimeout(()=>t.hidden=true,2200);}
 
@@ -528,7 +528,7 @@ async function api(path,opt={}){
 const WM_MARK='<svg class="wm-mark" width="24" height="18" viewBox="0 0 32 24" aria-hidden="true"><polygon points="9,2 31,2 27,10 5,10" fill="currentColor"/><polygon points="5,14 21,14 17,22 1,22" fill="currentColor"/></svg>';
 const WM='<span class="wm"><span class="wm-y">'+WM_MARK+'</span>FLEET<span class="wm-y">FILES</span></span>';
 function header(title,back){const t=$('#title');if(title==='Fleet Files')t.innerHTML=WM;else t.textContent=title;$('#back').hidden=!back;}
-$('#back').innerHTML=ic('chevron-left',24);$('#menu').innerHTML=ic('circle-user',24);$('#menu').setAttribute('aria-label','Account');
+$('#back').innerHTML=ic('chevron-left',24);$('#menu').classList.add('has-label');$('#menu').setAttribute('aria-label','Account');
 $('#back').onclick=()=>history.length>1?history.back():(location.hash='');
 $('#menu').onclick=settings;
 window.addEventListener('hashchange',route);
@@ -592,10 +592,10 @@ let cache=[];
 async function list(){
   if(shopGated())return;
   header('Fleet Files',false);
-  app.innerHTML=SEG('eq')+`<div class="searchrow"><input class="search" id="q" type="search" placeholder="Search name, unit #, VIN" value="${esc(state.q)}">${SELBTN('eq')}</div>
+  app.innerHTML=SEG('eq')+`<div class="searchrow"><input class="search" id="q" type="search" aria-label="Search equipment" placeholder="Search name, unit #, VIN" value="${esc(state.q)}">${SELBTN('eq')}</div>
    <div class="chips" id="tc"></div><div class="chips" id="sc"></div><div id="list"><div class="empty">Loading…</div></div>
    <button class="btn primary fab" data-perm="eq_add" id="add">${ic('plus',20,2.25)}Add equipment</button>`;
-  const chips=(el,arr,key)=>{el.innerHTML=['all',...arr].map(v=>`<button class="chip ${state[key]===v?'on':''}" data-v="${esc(v)}">${v==='all'?(key==='type'?'All types':'All status'):esc(v)}</button>`).join('')+editChip(key);
+  const chips=(el,arr,key)=>{el.innerHTML=['all',...arr].map(v=>`<button class="chip ${state[key]===v?'on':''}" aria-pressed="${state[key]===v?'true':'false'}" data-v="${esc(v)}">${v==='all'?(key==='type'?'All types':'All status'):esc(v)}</button>`).join('')+editChip(key);
     el.onclick=e=>{if(e.target.closest('[data-edit]'))return listEditor(key,list);const b=e.target.closest('.chip');if(!b)return;state[key]=b.dataset.v;chips(el,LISTS[key],key);draw();};};
   await loadLists();if(!$('#tc'))return;chips($('#tc'),LISTS.type,'type');if(state.status!=='all'&&!LISTS.status.includes(state.status))state.status='all';chips($('#sc'),LISTS.status,'status');
   let qt;$('#q').oninput=e=>{state.q=e.target.value;clearTimeout(qt);qt=setTimeout(draw,150);};
@@ -647,7 +647,7 @@ async function tab(e){
   if(state.tab==='parts')return partsTab(e);
   if(state.tab==='procedures')return procTab(e);
   if(state.tab==='notes'){
-    tb.innerHTML=`<textarea id="nb" placeholder="Write a note about this unit…"></textarea><div class="mini" style="margin:4px 0 8px">Posting as <b>${esc(store.name)}</b></div>
+    tb.innerHTML=`<label for="nb">Note</label><textarea id="nb" placeholder="Write a note about this unit…"></textarea><div class="mini" style="margin:4px 0 8px">Posting as <b>${esc(store.name)}</b></div>
      <button class="btn primary block" data-perm="records_add" id="post">Save note</button><div id="nl"><div class="empty">Loading…</div></div>`;
     $('#post').onclick=async()=>{const body=$('#nb').value.trim();if(!body)return toast('Type a note first');
       try{await api(`/equipment/${e.id}/notes`,{method:'POST',body:{author:store.name,body}});toast('Note saved');tab(e);}catch(x){toast(x.message);}};
@@ -662,7 +662,7 @@ async function tab(e){
     <div class="mini">${s.performed_by?'By '+esc(s.performed_by):''}${s.cost!=null?' · $'+Number(s.cost).toFixed(2):''}</div></div>`).join(''):'<div class="empty">No service records yet.</div>';
 }
 
-function modal(html){const m=$('#modal');m.innerHTML=`<div class="sheet">${html}</div>`;m.hidden=false;m.onclick=ev=>{if(ev.target===m)close();};return m;}
+function modal(html){const m=$('#modal');m.innerHTML=`<div class="sheet" role="dialog" aria-modal="true">${html}</div>`;m.hidden=false;m.onclick=ev=>{if(ev.target===m)close();};return m;}
 function close(){
   $('#modal').hidden=true;$('#modal').innerHTML='';
   if(closingGate)return;
@@ -672,12 +672,12 @@ function close(){
 function serviceForm(e){
   const today=new Date().toLocaleDateString('en-CA');
   modal(`<h2>Add Service Record</h2><div class="mini">${esc(e.name)}</div>
-   <label>Date</label><input id="d" type="date" value="${today}">
-   <label>${e.meter_unit==='miles'?'Mileage':'Hours'} at service</label><input id="m" type="number" inputmode="decimal" value="${e.meter??''}">
-   <label>Work done</label><textarea id="w" placeholder="e.g. Oil change, replaced fuel filter"></textarea>
-   <label>Parts used</label><input id="p" placeholder="e.g. 2x fuel filter, 15 qt oil">
-   <label>Cost ($)</label><input id="c" type="number" inputmode="decimal" step="0.01">
-   <label>Done by</label><input id="b" value="${esc(store.name)}">
+   <label for="d">Date</label><input id="d" type="date" value="${today}">
+   <label for="m">${e.meter_unit==='miles'?'Mileage':'Hours'} at service</label><input id="m" type="number" inputmode="decimal" value="${e.meter??''}">
+   <label for="w">Work done</label><textarea id="w" placeholder="e.g. Oil change, replaced fuel filter"></textarea>
+   <label for="p">Parts used</label><input id="p" placeholder="e.g. 2x fuel filter, 15 qt oil">
+   <label for="c">Cost ($)</label><input id="c" type="number" inputmode="decimal" step="0.01">
+   <label for="b">Done by</label><input id="b" value="${esc(store.name)}">
    <div class="row" style="margin-top:16px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save</button></div>`);
   $('#x').onclick=close;
   $('#s').onclick=async()=>{const body={date:$('#d').value,meter:$('#m').value,work_done:$('#w').value.trim(),parts_used:$('#p').value.trim(),cost:$('#c').value,performed_by:$('#b').value.trim()};
@@ -692,13 +692,13 @@ function editForm(e){
   const opt=(arr,v)=>arr.map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('');
   let photo=e.photo||null;
   modal(`<h2>${isNew?'Add Equipment':'Edit Equipment'}</h2>
-   <label>Name *</label><input id="f_name" value="${esc(e.name)}" placeholder="e.g. Blue Service Truck">
-   <div class="row"><div><label>Unit / ID #</label><input id="f_unit" value="${esc(e.unit)}"></div>${pickField('f_type','Type','type',e.type)}</div>
+   <label for="f_name">Name *</label><input id="f_name" value="${esc(e.name)}" placeholder="e.g. Blue Service Truck">
+   <div class="row"><div><label for="f_unit">Unit / ID #</label><input id="f_unit" value="${esc(e.unit)}"></div>${pickField('f_type','Type','type',e.type)}</div>
    ${pickField('f_status','Status','status',e.status)}
-   <div class="row"><div><label>Make</label><input id="f_make" value="${esc(e.make)}"></div><div><label>Model</label><input id="f_model" value="${esc(e.model)}"></div></div>
-   <div class="row"><div><label>Year</label><input id="f_year" type="number" inputmode="numeric" value="${esc(e.year)}"></div><div><label>VIN / Serial</label><input id="f_vin" value="${esc(e.vin)}" autocapitalize="characters"></div></div>
-   <div class="row"><div><label>Hours / Miles</label><input id="f_meter" type="number" inputmode="decimal" value="${esc(e.meter)}"></div><div><label>Unit</label><select id="f_meter_unit">${opt(['hours','miles'],e.meter_unit)}</select></div></div>
-   <label>Location</label><input id="f_location" value="${esc(e.location)}" placeholder="e.g. Shop bay 1">
+   <div class="row"><div><label for="f_make">Make</label><input id="f_make" value="${esc(e.make)}"></div><div><label for="f_model">Model</label><input id="f_model" value="${esc(e.model)}"></div></div>
+   <div class="row"><div><label for="f_year">Year</label><input id="f_year" type="number" inputmode="numeric" value="${esc(e.year)}"></div><div><label for="f_vin">VIN / Serial</label><input id="f_vin" value="${esc(e.vin)}" autocapitalize="characters"></div></div>
+   <div class="row"><div><label for="f_meter">Hours / Miles</label><input id="f_meter" type="number" inputmode="decimal" value="${esc(e.meter)}"></div><div><label for="f_meter_unit">Unit</label><select id="f_meter_unit">${opt(['hours','miles'],e.meter_unit)}</select></div></div>
+   <label for="f_location">Location</label><input id="f_location" value="${esc(e.location)}" placeholder="e.g. Shop bay 1">
    <label>Photo</label><img id="pv" class="hero" style="max-height:160px;${photo?'':'display:none'}" src="${photo||''}">
    <div class="row"><label class="btn" style="margin:0;color:var(--text)">${photo?'Change':'Add'} photo<input id="f_photo" type="file" accept="image/*" hidden></label>
    <button class="btn" id="rmp" ${photo?'':'hidden'}>Remove</button></div>${UPLOAD_NOTE}
@@ -808,7 +808,7 @@ const isLow=p=>p.qty!=null&&p.reorder_level!=null&&Number(p.qty)<=Number(p.reord
 async function partsTab(e){
   const tb=$('#tabbody');
   tb.innerHTML=`<button class="btn primary block" data-perm="parts_add" id="addp">${ic('plus',20,2.25)}Add part</button>
-   <input id="pq" type="search" placeholder="Search parts, part #, brand, bin…" style="margin-top:10px" value="${esc(state.pq||'')}">
+   <input id="pq" type="search" aria-label="Search parts on this machine" placeholder="Search parts, part #, brand, bin…" style="margin-top:10px" value="${esc(state.pq||'')}">
    <div id="pl"><div class="empty">Loading…</div></div>`;
   $('#addp').onclick=()=>partForm(e);
   let parts=await api(`/equipment/${e.id}/parts`).catch(()=>[]);
@@ -946,7 +946,7 @@ function runInspection(e,c){
    <div class="iprog" id="ipg"></div>
    ${res.map((r,i)=>`<div class="icheck" id="ic${i}"><div class="itxt">${i+1}. ${esc(r.item)}</div>
      <div class="row"><button class="btn pfb" data-i="${i}" data-r="pass">✓ Pass</button><button class="btn pfb" data-i="${i}" data-r="fail">✗ Fail</button></div>
-     <input class="inote" data-i="${i}" placeholder="Note (optional)"></div>`).join('')}
+     <input class="inote" data-i="${i}" aria-label="Note for item ${i+1}" placeholder="Note (optional)"></div>`).join('')}
    <label for="ino">Overall notes (optional)</label><textarea id="ino"></textarea>
    <div class="row" style="margin-top:16px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save Inspection</button></div>`);
   const prog=()=>{const n=res.filter(r=>r.result).length,f=res.filter(r=>r.result==='fail').length;$('#ipg').innerHTML=`<b>${n} of ${res.length}</b> checked${f?` · <span style="color:var(--red)">${f} fail</span>`:''}`;};prog();
@@ -1007,7 +1007,7 @@ async function partsPage(){
   if(shopGated())return;
   header('Fleet Files',false);
   state.lq=state.lq||'';state.lcat=state.lcat||'all';state.lstock=state.lstock||'all';
-  app.innerHTML=SEG('parts')+`<div class="searchrow"><input class="search" id="lq" type="search" placeholder="Search any part, part #, bin" value="${esc(state.lq)}">${SELBTN('parts')}</div>
+  app.innerHTML=SEG('parts')+`<div class="searchrow"><input class="search" id="lq" type="search" aria-label="Search parts" placeholder="Search any part, part #, bin" value="${esc(state.lq)}">${SELBTN('parts')}</div>
    <div class="chips" id="lc"></div><div class="chips" id="ls"></div><div id="list"><div class="empty">Loading…</div></div>
    <button class="btn primary fab" data-perm="parts_add" id="add">${ic('plus',20,2.25)}Add part</button>`;
   $('#add').onclick=()=>looseForm();
@@ -1024,10 +1024,10 @@ function drawLoose(){
   if(!$('#lc'))return;
   const q=state.lq.toLowerCase();
   const cats=LISTS.category.slice();loose.forEach(p=>{if(p.category&&!cats.includes(p.category))cats.push(p.category);});
-  $('#lc').innerHTML=['all',...cats].map(v=>`<button class="chip ${state.lcat===v?'on':''}" data-v="${esc(v)}">${v==='all'?'All categories':esc(v)}</button>`).join('')+editChip('category');
+  $('#lc').innerHTML=['all',...cats].map(v=>`<button class="chip ${state.lcat===v?'on':''}" aria-pressed="${state.lcat===v?'true':'false'}" data-v="${esc(v)}">${v==='all'?'All categories':esc(v)}</button>`).join('')+editChip('category');
   if(state.lstock!=='all'&&!LISTS.stock.includes(state.lstock))state.lstock='all';
   const stk=LISTS.stock.slice();loose.forEach(p=>{if(p.stock&&!stk.includes(p.stock))stk.push(p.stock);});
-  $('#ls').innerHTML=['all',...stk].map(v=>`<button class="chip ${state.lstock===v?'on':''}" data-v="${esc(v)}">${v==='all'?'All stock':esc(v)}</button>`).join('')+editChip('stock');
+  $('#ls').innerHTML=['all',...stk].map(v=>`<button class="chip ${state.lstock===v?'on':''}" aria-pressed="${state.lstock===v?'true':'false'}" data-v="${esc(v)}">${v==='all'?'All stock':esc(v)}</button>`).join('')+editChip('stock');
   const rows=loose.filter(p=>(state.lcat==='all'||p.category===state.lcat)&&(state.lstock==='all'||effStock(p)===state.lstock)&&(!q||partHit(p,q)));
   const thumb=p=>p.photo_src?`<img src="${p.photo_src}" alt="">`:p.has_photo?`<img loading="lazy" src="${photoPath('loose',p.id,p.updated_at)}" alt="">`:ic('package',28,1.75);
   let h=(q?`<div class="sec-h">Shop parts (${rows.length})</div>`:`<div class="mini">${rows.length} of ${loose.length} shop parts${loose.filter(isLow).length?` · <b style="color:var(--orange)">${loose.filter(isLow).length} low</b>`:''}</div>`)+
@@ -1102,7 +1102,7 @@ const editChip=kind=>`<button data-perm="lists_edit" class="chip chip-edit" data
 function pickField(id,label,kind,val){const vs=LISTS[kind].slice();if(val&&!vs.some(v=>v.toLowerCase()===String(val).toLowerCase()))vs.push(val);
   return `<div><label for="${id}">${label}</label><select id="${id}" onchange="document.getElementById('${id}_new').hidden=this.value!=='__new'">
    ${kind==='category'||kind==='stock'||kind==='pri_category'?`<option value="" ${!val?'selected':''}>${kind==='stock'?'Automatic (from qty)':'— none —'}</option>`:''}${vs.map(v=>`<option value="${esc(v)}" ${v===val?'selected':''}>${esc(v)}</option>`).join('')}<option value="__new">＋ New ${LNAME[kind][0]}…</option></select>
-   <input id="${id}_new" hidden placeholder="Type a new ${LNAME[kind][0]}" style="margin-top:6px"></div>`;}
+   <input id="${id}_new" hidden aria-label="New ${LNAME[kind][0]}" placeholder="Type a new ${LNAME[kind][0]}" style="margin-top:6px"></div>`;}
 const pickVal=id=>{const s=$('#'+id);return s.value==='__new'?$('#'+id+'_new').value.trim():s.value;};
 async function listEditor(kind,after){
   await loadLists();const [one,many,thing,things]=LNAME[kind];
@@ -1144,7 +1144,7 @@ async function todoPage(){
   if(shopGated())return;
   header('To Do',false);state.tview='todo';
   state.tq=state.tq||'';state.tstat=state.tstat||'all';state.tpri=state.tpri||'all';
-  app.innerHTML=SEG('todo')+`<div class="searchrow"><input class="search" id="tq" type="search" placeholder="Search to-dos" value="${esc(state.tq)}">${SELBTN('todo')}</div>
+  app.innerHTML=SEG('todo')+`<div class="searchrow"><input class="search" id="tq" type="search" aria-label="Search to-dos" placeholder="Search to-dos" value="${esc(state.tq)}">${SELBTN('todo')}</div>
    <div class="chips" id="tsc"></div><div class="chips" id="tpc"></div><div id="list"><div class="empty">Loading…</div></div>
    <button class="btn primary fab" data-perm="todo_add" id="add">${ic('plus',20,2.25)}Add to-do</button>`;
   $('#add').onclick=()=>todoForm();
@@ -1157,7 +1157,7 @@ async function todoPage(){
 }
 function drawTodos(){if(!$('#tsc'))return;
   if(state.tstat!=='all'&&!LISTS.todo_status.includes(state.tstat))state.tstat='all';if(state.tpri!=='all'&&!LISTS.priority.includes(state.tpri))state.tpri='all';
-  const row=(el,arr,key,allLbl,kind)=>{$(el).innerHTML=['all',...arr].map(v=>`<button class="chip ${state[key]===v?'on':''}" data-v="${esc(v)}">${v==='all'?allLbl:esc(v)}</button>`).join('')+editChip(kind);};
+  const row=(el,arr,key,allLbl,kind)=>{$(el).innerHTML=['all',...arr].map(v=>`<button class="chip ${state[key]===v?'on':''}" aria-pressed="${state[key]===v?'true':'false'}" data-v="${esc(v)}">${v==='all'?allLbl:esc(v)}</button>`).join('')+editChip(kind);};
   row('#tsc',LISTS.todo_status,'tstat','All status','todo_status');row('#tpc',LISTS.priority,'tpri','All priority','priority');
   const q=state.tq.trim().toLowerCase(),pi=p=>{const i=LISTS.priority.indexOf(p);return i<0?99:i;};
   const rows=todos.filter(t=>(state.tstat==='all'||t.status===state.tstat)&&(state.tpri==='all'||t.priority===state.tpri)&&
@@ -1168,7 +1168,7 @@ function drawTodos(){if(!$('#tsc'))return;
    (rows.length?rows.map(t=>`<div class="tcard ${isDone(t)?'done':''} ${prCls(t.priority)}" data-sel="todos" data-id="${t.id}">${X('todos',t.id,t.title)}
      <button class="tcheck" data-done="${t.id}" aria-label="${isDone(t)?'Mark not done':'Mark done'}">${isDone(t)?ic('check',16,3):''}</button>
      <div class="main"><div class="name">${esc(t.title)}</div>
-      <div class="sub"><span class="badge ${prCls(t.priority)}">${esc(t.priority||'')}</span><span class="badge b-td">${esc(t.status||'')}</span>${t.due_date?`<span class="due ${!isDone(t)&&t.due_date<today()?'late':''}">Due ${fmtDate(t.due_date)}</span>`:''}</div>
+      <div class="sub"><span class="badge ${prCls(t.priority)}">${esc(t.priority||'')}</span><span class="badge b-td">${esc(t.status||'')}</span>${t.due_date?`<span class="due ${!isDone(t)&&t.due_date<today()?'late':''}">${!isDone(t)&&t.due_date<today()?'Overdue':'Due'} ${fmtDate(t.due_date)}</span>`:''}</div>
       ${t.equipment_id&&t.equipment_name?`<button class="eqlink" data-eq="${t.equipment_id}">${ic('truck',15)} ${esc(t.equipment_name)}${t.equipment_unit?' · #'+esc(t.equipment_unit):''}</button>`:''}</div>
      <div class="chev">${ic('chevron-right',20)}</div></div>`).join(''):`<div class="empty">${todos.length?'No to-dos match.':'Nothing to do yet. Tap “Add to-do”.'}</div>`);
   $('#list').onclick=e=>{const d=e.target.closest('[data-done]');if(d)return toggleDone(todos.find(t=>t.id===+d.dataset.done));
@@ -1217,7 +1217,7 @@ async function priorityPage(){
   if(shopGated())return;
   header('Priority',false);state.tview='pri';
   state.pq=state.pq||'';state.pstat=state.pstat||'all';state.pcat=state.pcat||'all';
-  app.innerHTML=SEG('pri')+`<div class="searchrow"><input class="search" id="pq" type="search" placeholder="Search priority items" value="${esc(state.pq)}">${SELBTN('pri')}</div>
+  app.innerHTML=SEG('pri')+`<div class="searchrow"><input class="search" id="pq" type="search" aria-label="Search priority items" placeholder="Search priority items" value="${esc(state.pq)}">${SELBTN('pri')}</div>
    ${isNative()?'<button class="btn block" id="remind" type="button">Remind me at 7:00 about open items</button>':''}
    <div class="chips" id="psc"></div><div class="chips" id="pcc"></div><div id="list"><div class="empty">Loading…</div></div>
    <button class="btn primary fab pri-fab" data-perm="pri_add" id="add">${ic('plus',20,2.25)}Add priority item</button>`;
@@ -1232,7 +1232,7 @@ async function priorityPage(){
 }
 function drawPri(){if(!$('#psc'))return;
   if(state.pstat!=='all'&&!LISTS.pri_status.includes(state.pstat))state.pstat='all';if(state.pcat!=='all'&&!LISTS.pri_category.includes(state.pcat))state.pcat='all';
-  const row=(el,arr,key,allLbl,kind)=>{$(el).innerHTML=['all',...arr].map(v=>`<button class="chip ${state[key]===v?'on':''}" data-v="${esc(v)}">${v==='all'?allLbl:esc(v)}</button>`).join('')+editChip(kind);};
+  const row=(el,arr,key,allLbl,kind)=>{$(el).innerHTML=['all',...arr].map(v=>`<button class="chip ${state[key]===v?'on':''}" aria-pressed="${state[key]===v?'true':'false'}" data-v="${esc(v)}">${v==='all'?allLbl:esc(v)}</button>`).join('')+editChip(kind);};
   row('#psc',LISTS.pri_status,'pstat','All status','pri_status');row('#pcc',LISTS.pri_category,'pcat','All category','pri_category');
   const q=state.pq.trim().toLowerCase();
   const rows=pitems.filter(t=>(state.pstat==='all'||t.status===state.pstat)&&(state.pcat==='all'||t.category===state.pcat)&&
@@ -1244,7 +1244,7 @@ function drawPri(){if(!$('#psc'))return;
    (rows.length?rows.map(t=>`<div class="tcard pcard ${piDone(t)?'done':''}" data-sel="priority" data-id="${t.id}">${X('priority',t.id,t.title)}
      <button class="tcheck" data-done="${t.id}" aria-label="${piDone(t)?'Mark not done':'Mark done'}">${piDone(t)?ic('check',16,3):''}</button>
      <div class="main"><div class="name">${esc(t.title)}</div>
-      <div class="sub">${t.category?`<span class="badge b-pri">${esc(t.category)}</span>`:''}<span class="badge b-td">${esc(t.status||'')}</span>${t.due_date?`<span class="due ${!piDone(t)&&t.due_date<today()?'late':''}">Due ${fmtDate(t.due_date)}</span>`:''}</div>
+      <div class="sub">${t.category?`<span class="badge b-pri">${esc(t.category)}</span>`:''}<span class="badge b-td">${esc(t.status||'')}</span>${t.due_date?`<span class="due ${!piDone(t)&&t.due_date<today()?'late':''}">${!piDone(t)&&t.due_date<today()?'Overdue':'Due'} ${fmtDate(t.due_date)}</span>`:''}</div>
       ${t.equipment_id&&t.equipment_name?`<button class="eqlink" data-eq="${t.equipment_id}">${ic('truck',15)} ${esc(t.equipment_name)}${t.equipment_unit?' · #'+esc(t.equipment_unit):''}</button>`:''}</div>
      <div class="chev">${ic('chevron-right',20)}</div></div>`).join(''):`<div class="empty">${pitems.length?'No priority items match.':'No priority items. Tap “Add priority item” for safety issues or breakdowns.'}</div>`);
   $('#list').onclick=e=>{const d=e.target.closest('[data-done]');if(d)return priDone(pitems.find(t=>t.id===+d.dataset.done));
@@ -1292,7 +1292,7 @@ const EQ_NOTE='Its notes, service records, parts, checklists, inspections and ma
 // ✕ is a span (cards are <button>s, and buttons can't hold buttons)
 const X=(k,id,nm)=>`<span class="xdel" role="button" tabindex="0" data-perm="${XK[k].perm}" data-xk="${k}" data-id="${id}" data-nm="${esc(nm||'')}" aria-label="Delete ${esc(nm||XK[k].one)}">${ic('x',18)}</span>`;
 const SELPERM={eq:'eq_delete',parts:'parts_delete',todo:'todo_delete',pri:'pri_delete'};
-const SELBTN=pg=>`<div class="seltools" data-perm="${SELPERM[pg]}"><button class="btn selbtn" id="selbtn" onclick="selStart()" aria-label="Select items to delete" title="Select">${ic('square-check',22)}</button></div>`;
+const SELBTN=pg=>`<div class="seltools" data-perm="${SELPERM[pg]}"><button class="btn selbtn" id="selbtn" onclick="selStart()" aria-label="Select items to delete">${ic('square-check',18)}<span class="btn-label">Select</span></button></div>`;
 const SEL={on:false,set:new Set()};
 async function bulkDelete(items){const by={};items.forEach(s=>{const [k,id]=s.split(':');(by[k]=by[k]||[]).push(+id);});
   for(const k in by){if(isDemo()){for(const id of by[k])await api(XK[k].path+id,{method:'DELETE'});}else await api('/bulk-delete',{method:'POST',body:{kind:k,ids:by[k]}});}}
@@ -1378,7 +1378,7 @@ function privacySheet(){
   if($('#delme'))$('#delme').onclick=deleteAccount;
 }
 async function credits(){const c=window.FF_CREDITS||await fetch('/photos/credits.json').then(r=>r.json()).catch(()=>({}));
-  modal(`<h2>Photo credits</h2><p class="mini">Photos from Wikimedia Commons, used under their licenses. Resized or cropped, and manufacturer marks removed where they showed.</p>${Object.entries(c).map(([k,v])=>`<div class="item"><b style="text-transform:capitalize">${esc(k.replace('-',' '))}</b><div class="mini">${esc(v.author)} · ${esc(v.license)}</div><a href="${esc(v.page)}" target="_blank" rel="noopener" style="color:var(--yellow);word-break:break-all;font-size:14px">${esc(v.page)}</a></div>`).join('')}<button class="btn block" id="x">Close</button>`);$('#x').onclick=close;}
+  modal(`<h2>Photo credits</h2><p class="mini">Photos from Wikimedia Commons, used under their licenses. Resized or cropped, and manufacturer marks removed where they showed.</p>${Object.entries(c).map(([k,v])=>`<div class="item"><b style="text-transform:capitalize">${esc(k.replace('-',' '))}</b><div class="mini">${esc(v.author)} · ${esc(v.license)}</div><a href="${esc(v.page)}" target="_blank" rel="noopener" style="word-break:break-all;font-size:14px">${esc(v.page)}</a></div>`).join('')}<button class="btn block" id="x">Close</button>`);$('#x').onclick=close;}
 new MutationObserver(()=>document.querySelectorAll('img').forEach(img=>{const src=img.getAttribute('src')||'';if(img.dataset.authdone||src.indexOf('/api/')<0||src.indexOf('/photo')<0)return;img.dataset.authdone='1';fetch(src,{headers:{'x-session':store.token||''},credentials:'include'}).then(r=>r.ok?r.blob():null).then(b=>{if(b)img.src=URL.createObjectURL(b);}).catch(()=>{});})).observe(document.body,{childList:true,subtree:true});
 try{if('serviceWorker' in navigator&&location.protocol!=='file:'&&!window.FF_STANDALONE&&!isNative())navigator.serviceWorker.register('/sw.js').catch(function(){});}catch(e){}
 bootNative();

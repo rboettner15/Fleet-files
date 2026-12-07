@@ -139,7 +139,9 @@ describe('billing exemptions and store copy', () => {
     assert.doesNotMatch(render, /BILLING_ENFORCED/);
     assert.doesNotMatch(render, /BILLING_EXEMPT_SHOPS/);
     assert.match(fs.readFileSync(path.join(root, 'public/icons.js'), 'utf8'), /"credit-card":/);
-    assert.match(fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8'), /fleet-files-v29/);
+    const sw = fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8');
+    assert.match(sw, /fleet-files-v30/);
+    assert.doesNotMatch(sw, /fleet-files-v29/);
     assert.match(appSrc, /id="payClose"/);
     assert.match(appSrc, />Close</);
     assert.match(appSrc, /await refreshBillingMe\(\)/);
