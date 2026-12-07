@@ -320,5 +320,10 @@ body.login-bg label,body.login-bg .mini,.login-tag{color:#E7EAEE}
 html[data-theme="light"] #offline{background:#A64C06;color:#fff}
 #modal #mail,#modal .item a,.privacy-note a{display:inline-flex;align-items:center;min-height:44px;padding:8px 0;color:var(--accent-text)}
 body.login-bg .privacy-note a{color:#F2B733}
+#planbar{background:var(--surface-1);border-bottom:1px solid var(--control-line)}
+#planbar button{min-height:44px;border-color:var(--control-line)}
+.plan-card{border-color:var(--control-line);background:var(--surface-1)}
+.plan-actions>.btn{min-height:44px}
+.plan-legal a,.plan-legal .linkbtn{min-height:44px;display:inline-flex;align-items:center;padding:8px 4px;color:var(--text-2)}
 body.login-bg :focus-visible{outline-color:#F2A900!important}
 header .icon-btn:focus-visible{outline:2px solid #F2F4F6!important;outline-offset:2px;box-shadow:0 0 0 4px rgba(14,16,19,.95)!important}
