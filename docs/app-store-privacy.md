@@ -14,14 +14,19 @@ Privacy policy URL (public, no sign-in): https://fleet-files.onrender.com/privac
 1. Privacy Policy URL → Edit → `https://fleet-files.onrender.com/privacy` → Save.
 2. Data Types → Get Started → "Yes, we collect data from this app". Select ONLY:
    - Contact Info → Name
+   - Contact Info → Email Address
+   - Contact Info → Phone Number
    - Identifiers → User ID
    - User Content → Photos or Videos
+   - User Content → Customer Support
    - User Content → Other User Content
-3. For each of the four: Purpose = App Functionality only; Linked to the user's identity = Yes; Used for tracking = No.
-4. Publish. Expected product page: "Data Linked to You: Contact Info, Identifiers, User Content". No "Data Used to Track You".
+   - Purchases → Purchase History
+3. For each of the eight: Purpose = App Functionality only; Linked to the user's identity = Yes; Used for tracking = No.
+4. Email Address, Phone Number, and Customer Support are optional. They come only from the support form.
+5. Publish. Expected product page: "Data Linked to You: Contact Info, Identifiers, User Content, Purchases". No "Data Used to Track You".
 
 ## iOS wrapper (when it is added)
-- Info.plist: `ITSAppUsesNonExemptEncryption` = NO. The app's only encryption is HTTPS through iOS.
+- Info.plist: `ITSAppUsesNonExemptEncryption` = NO. It stays NO because StoreKit and JWS verification use Apple's built-in crypto.
 - Info.plist: `NSCameraUsageDescription` = "Fleet Files uses the camera so you can take photos of equipment and parts for your shop's records."
 - ATS: no exceptions, and no `NSAllowsArbitraryLoads`. Load only https://fleet-files.onrender.com.
 - Add `ios-privacy/PrivacyInfo.xcprivacy` to the app target. Add `NSPrivacyAccessedAPITypes` entries for any plugin that uses required-reason APIs (for example, UserDefaults → CA92.1).

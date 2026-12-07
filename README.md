@@ -56,6 +56,8 @@ Native behavior that the website does not need: camera or photo library for mach
 - Public privacy policy: `/privacy` (also `/privacy.html`, `/privacy-policy`). It is served from `legal/privacy.html` with no sign-in. Set `PRIVACY_CONTACT_EMAIL` to change the contact address (default rboettner15@gmail.com).
 - In the app: a privacy notice and link on the login screen, a Settings → 🔒 Privacy & Data sheet, Delete My Account (`POST /api/me/delete` with `{pin}`; the name is removed from records they wrote and shop equipment stays), and a notice under photo/file pickers.
 - App Store Connect answers, the iOS wrapper keys, and the privacy manifest are in `docs/app-store-privacy.md` and `ios-privacy/PrivacyInfo.xcprivacy`.
+- App Privacy data types, each Linked = Yes, Tracking = No, Purpose = App Functionality only: Contact Info → Name, Contact Info → Email Address, Contact Info → Phone Number, Identifiers → User ID, User Content → Photos or Videos, User Content → Customer Support, User Content → Other User Content, Purchases → Purchase History. Email, phone, and customer support are optional and come only from the support form.
+- `ITSAppUsesNonExemptEncryption` stays NO. StoreKit and JWS verification use Apple's built-in crypto.
 
 ## Install on a phone (needs an HTTPS URL)
 - iPhone: open the URL in **Safari** → Share button → **Add to Home Screen** → Add.
