@@ -163,14 +163,27 @@ async function demoApi(path,opt){
     if(m==='DELETE'){d.parts.splice(i,1);demoSave(d);return{ok:true};}}
   throw new Error('Not available in demo');
 }
-function demoBanner(){let bn=$('#demobar');if(!isDemo()){if(bn)bn.remove();return;}
+function demoBanner(){let bn=$('#demobar');document.body.classList.toggle('demo',isDemo());if(!isDemo()){if(bn)bn.remove();return;}
   if(!bn){bn=document.createElement('div');bn.id='demobar';$('#top').after(bn);}
   bn.innerHTML=`<span>DEMO MODE · ${LS.persistent?'saved on this device only':'changes not saved (preview mode)'}</span><button id="dreset">Reset demo</button>${window.FF_STANDALONE?'':'<button id="dexit">Exit</button>'}`;
   $('#dreset').onclick=resetDemo;if($('#dexit'))$('#dexit').onclick=exitDemo;}
 function resetDemo(){modal(`<h2>Reset demo?</h2><p>All demo changes on this device will be erased and the sample shop records restored.</p><div class="row" style="margin-top:12px"><button class="btn" id="x">Cancel</button><button class="btn danger" id="y">Reset Demo</button></div>`);
   $('#x').onclick=close;$('#y').onclick=async()=>{await demoReset();close();toast('Demo reset');location.hash='';route();};}
 function exitDemo(){LS.removeItem('ff_demo');close();demoBanner();location.hash='';route();}
-async function startDemo(){LS.ff_demo='1';if(!store.name)store.name='Demo User';await demoDb();route();}
+function scrollPageTop(){
+  try{window.scrollTo({top:0,left:0,behavior:'instant'});}catch(e){window.scrollTo(0,0);}
+  const root=document.scrollingElement;if(root){root.scrollTop=0;root.scrollLeft=0;}
+  document.documentElement.scrollTop=0;document.body.scrollTop=0;
+  document.querySelectorAll('main,#app').forEach(el=>{el.scrollTop=0;el.scrollLeft=0;});
+  document.querySelectorAll('*').forEach(el=>{
+    if(el.scrollTop>0&&/auto|scroll/.test(getComputedStyle(el).overflowY))el.scrollTop=0;
+  });
+}
+async function startDemo(){
+  LS.ff_demo='1';if(!store.name)store.name='Demo User';await demoDb();route();
+  scrollPageTop();
+  requestAnimationFrame(()=>{scrollPageTop();requestAnimationFrame(scrollPageTop);});
+}
 
 function isNative(){try{const C=window.Capacitor;return !!(C&&typeof C.isNativePlatform==='function'&&C.isNativePlatform());}catch(e){return false;}}
 function apiOrigin(){if(!isNative())return '';return String(window.FF_API_BASE||'https://fleet-files.onrender.com').replace(/\/$/,'');}

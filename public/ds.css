@@ -232,7 +232,10 @@ body.login-bg label{color:rgba(242,244,246,.72)}
 body.login-bg .mini{color:rgba(242,244,246,.72)}
 .login input{background:rgba(14,16,19,.7);border-color:rgba(255,255,255,.18);color:#F2F4F6}
 .demo-btn{background:transparent;border:1px solid rgba(255,255,255,.28);color:#F2F4F6}
-#demobar{background:var(--accent-tint);color:var(--text-1);font:500 14px var(--font-ui);border-bottom:1px solid var(--border-subtle);top:calc(64px + var(--st))}
+/* Banner stays in normal flow under the header so it cannot cover the title or the search at any scroll position. */
+body.demo{overflow-anchor:none}
+body.demo header{z-index:6}
+#demobar{position:relative;top:auto;z-index:4;background:var(--accent-tint);color:var(--text-1);font:500 14px var(--font-ui);border-bottom:1px solid var(--border-subtle)}
 #demobar span{background:transparent;color:var(--accent-text);padding:0;font-weight:600}
 #demobar button{background:var(--surface-1);color:var(--text-1);border:1px solid var(--border-subtle);font:600 14px var(--font-ui)}
 
