@@ -25,11 +25,11 @@ function applyTheme(){var p;try{p=localStorage.ff_theme}catch(e){}p=p||'auto';
 applyTheme();try{matchMedia('(prefers-color-scheme: light)').addEventListener('change',applyTheme)}catch(e){}
 </script>
 </head><body>
-<header id="top"><button id="back" class="icon-btn" hidden aria-label="Back">‹</button><h1 id="title">Fleet Files</h1><button id="menu" class="icon-btn" aria-label="Settings">⚙</button></header>
+<header id="top"><button id="back" class="icon-btn" hidden aria-label="Back">‹</button><h1 id="title">Fleet Files</h1><button id="menu" class="icon-btn has-label" aria-label="Account"><span class="btn-label">Account</span></button></header>
 <div id="offline" hidden>Offline – showing saved data</div>
 <main id="app"></main>
 <div id="modal" hidden></div>
-<div id="toast" hidden></div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
 <script src="/icons.js"></script>
 <script src="/cache-clear.js"></script>
 <script src="/app.js"></script>
