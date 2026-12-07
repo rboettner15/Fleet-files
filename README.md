@@ -158,7 +158,7 @@ Test images in `test/` were drawn with Python/Pillow for testing (not real photo
 - No automated backups — copy `data/fleet.db`.
 
 ## Demo mode
-- **In-app:** tap **Try the demo** on the login screen. It loads the sample shop records, and all changes stay in this browser's localStorage, so the server DB is never touched. Use **Reset demo** or **Exit** in the yellow banner. App Review can use Try Demo with no account. Support is on the login screen and in Account.
+- **In-app:** tap **Try the demo** on the login screen. It loads the sample shop records, and all changes stay in this browser's localStorage, so the server DB is never touched. Use **Reset demo** or **Exit** in the yellow banner. Support is on the login screen and in Account. Try Demo is never gated by billing.
 - **Standalone file:** `demo/FleetFiles-Demo.html` is a single offline file of about 2.8 MB that needs no server. Open it from Files, a chat attachment, or any computer. Rebuild it with `python3 build-demo.py`.
 
 ## Design system v1 (Nov 2026)
@@ -169,19 +169,22 @@ One look across every screen. Tokens live in `public/ds.css` (loaded after `styl
 - **Spacing/shape:** 4pt scale (4, 8, 12, 16, 20, 24, 32, 40), 16px page gutter, 12px between cards. Radius 6 (tags) / 10 (inputs, buttons) / 14 (cards) / 20 (sheets) / pill (status, FAB). Dark mode separates with surface steps + 1px borders; light mode adds a soft card shadow.
 - **Motion:** press 120ms scale .98, state changes 180ms, sheets 240ms slide-up, easing `cubic-bezier(.2,0,0,1)`; all reduced under `prefers-reduced-motion`.
 - **Appearance:** Account → Appearance: Auto (follows the phone), Light, Dark. Stored per device (`localStorage.ff_theme`). Header keeps the real road-job photo in both modes; sign-in keeps the real pit photo.
-- **Navigation:** bottom tab bar with four tabs: **Equipment · Parts · To Do · Priority**. Priority is its own red tab with a red exclamation mark. When the priority list is not empty, the open count sits in that tab’s corner, inside the same box. `#/todo`, `#/priority`, and `#/tasks` still open those lists. The account button is people, edit lists, appearance, photo credits, support, Privacy & Data, sign out, and delete account. The dashed “✎ Edit” chips moved to Account → Edit lists. List cards no longer carry ✕; delete from the item's Edit screen or with Select. The machine sub-tab stays **Procedures** (checklists and manuals). Offline shell cache is `fleet-files-v27`.
+- **Navigation:** bottom tab bar with four tabs: **Equipment · Parts · To Do · Priority**. Priority is its own red tab with a red exclamation mark. When the priority list is not empty, the open count sits in that tab’s corner, inside the same box. `#/todo`, `#/priority`, and `#/tasks` still open those lists. The account button is people, edit lists, appearance, photo credits, support, Privacy & Data, sign out, and delete account. The dashed “✎ Edit” chips moved to Account → Edit lists. List cards no longer carry ✕; delete from the item's Edit screen or with Select. The machine sub-tab stays **Procedures** (checklists and manuals). Offline shell cache is `fleet-files-v28`.
 - **App icon:** the home-screen and iOS icon are a real photo of a pale yellow civilian dozer. The amber two-stripe mark is only in the FLEET FILES wordmark. The road-job header and the pit sign-in photo stay.
 
 ## Billing (App Store subscriptions)
 
 Payment is Apple In-App Purchase only. There is no Stripe checkout and no card form. The iOS app uses a small StoreKit 2 plugin in the Xcode project (`FleetBillingPlugin`). It passes the shop’s random `uuid` as StoreKit `appAccountToken`, sends each transaction’s signed JWS to the server, and finishes the transaction only after the server accepts it. The website never shows a buy button. After sign-in it can show the shop’s billing status as text.
 
-`BILLING_ENFORCED` defaults to off. While it is off, no shop is locked or limited, whatever its billing status is. Shop 1 and every existing shop keep working as they do now. Set `BILLING_ENFORCED=true` only when you want an expired, revoked, or never-subscribed shop to be blocked from shop data. Sign-in, account delete, and the billing endpoints stay available so a shop can still subscribe.
+`BILLING_ENFORCED` defaults to off. While it is off, no shop is locked or limited, whatever its billing status is. Set `BILLING_ENFORCED=true` only when you want an expired, revoked, or never-subscribed shop to be blocked from shop data. Sign-in, `/api/config`, `/api/me`, logout, account delete, `POST /api/billing/transaction`, and `DELETE /api/shop` stay available so a shop can still subscribe, restore, or sign out.
+
+Shop 1 is always exempt in code, whatever `BILLING_EXEMPT_SHOPS` says. `BILLING_EXEMPT_SHOPS` is a comma-separated list of shop ids or shop codes. An exempt shop is never gated and keeps every feature. Before you turn `BILLING_ENFORCED` on, put the seeded Review Shop (code `ckpJhfm3EmI2`) and every customer shop created before launch in `BILLING_EXEMPT_SHOPS`. Do not set `BILLING_ENFORCED` or `BILLING_EXEMPT_SHOPS` in `render.yaml` or on Render until you mean to. A new shop that is not exempt, when enforcement is on, opens the paywall instead of a dead end.
 
 | Setting | Env var | Default |
 |---|---|---|
 | Product id served to the app | `APPLE_PRODUCT_ID` | `com.fleetfiles.shop.monthly` |
 | Turn on subscription limits | `BILLING_ENFORCED` | off (`false`) |
+| Shops that stay open when limits are on (ids or codes) | `BILLING_EXEMPT_SHOPS` | empty. Shop 1 is always exempt. |
 | App Store app id, needed to verify Production notifications | `APPLE_APP_ID` | unset. Sandbox verification works without it. |
 | Certificate revocation checks while verifying | `APPLE_ONLINE_CHECKS` | off. Verification uses the public Apple root certificates in `certs/`. |
 
@@ -196,13 +199,25 @@ Endpoints:
 - `POST /api/billing/transaction` with `{ signedTransaction }` from a signed-in shop. The server checks Apple’s signature, bundle id `com.fleetfiles.shop`, the configured product id, and that `appAccountToken` is this shop’s `uuid`.
 - `POST /api/apple/notifications` is App Store Server Notifications Version 2. A bad signature returns 400. A verified notice the app does not act on still returns 200.
 
-The iOS subscription screen is Account → Subscription. It shows the plan name Fleet Files Shop, the price StoreKit returns for the product (the local StoreKit file is $49.99 a month), and Subscribe and Cancel side by side. Cancel opens Apple’s manage-subscriptions sheet. The small print is Restore Purchases, Terms of Use (Apple’s standard EULA), and the privacy policy. Try Demo is unchanged and does not require a subscription.
+Account opens with a Subscription plan card under the name and shop code, on the website, in the iOS app, and in Try Demo. It uses a credit-card icon. The status line shows the plan, and a free trial also shows the days left from `expires_at` and `is_trial`. An exempt shop with no trial, active, or grace subscription shows Included. Subscribe stays on the card.
+
+On iOS the card has two buttons side by side. When StoreKit says the Apple ID can use the introductory offer, the primary button is Start 1-month free trial. Otherwise it is Subscribe · {price}/month. Cancel / Manage sits beside it and opens Apple’s manage-subscriptions sheet. The same pair is on the paywall. The paywall title is the StoreKit product name (Fleet Files Shop until that loads). It says monthly, and, only when the intro offer is available, “1 month free for new subscribers, then {price} per month” plus the disclosure line that mentions the one-month free trial. If the intro offer is not available, that trial wording is left out of the trial line and the disclosure. Under the buttons: Restore Purchases, Terms of Use (Apple standard EULA), and the privacy policy. A short line says what the plan includes.
+
+A chip in normal flow under the header, after the demo banner so it does not cover the search bar, shows for any shop that is not active or in grace. On iOS that is Free trial · N days left · Subscribe, Included · Subscribe for an exempt shop, or Not subscribed · Subscribe. It opens the paywall. Creating a shop on iOS opens the paywall. Not now dismisses it while the shop is not gated. When a trial ends (expired or revoked) the paywall is shown again and can be dismissed while enforcement is off.
+
+While `BILLING_ENFORCED` is on, a non-exempt shop whose status is none, expired, or revoked is gated. The server sends `billing_enforced`, `billing_exempt`, and `subscribe_prompt` on the shop object from sign-in and `/api/me`. `subscribe_prompt` is true only when enforcement is on, the shop is not exempt, and the status is not trial, active, or grace. The iOS app then opens the paywall and keeps it up, with the line “Your shop needs an active subscription to keep using Fleet Files.” Account (the header button and a button on the sheet), Subscription, Restore, and Sign out still work. Trial, active, and grace shops are not gated. Shop 1 and anything in `BILLING_EXEMPT_SHOPS` are not gated.
+
+The website never shows a buy button, a checkout, or Stripe. The plan card and the chip use the sentence “Subscriptions are purchased in the Fleet Files iPhone app.” That sentence is not shown in the iOS app. The same sentence is on the public `/support` page. A gated shop on the website sees the status and that sentence, not a raw error.
+
+Try Demo shows the plan card and the chip and is never gated. Subscribe explains that a real shop is required and offers Create a shop and Back to demo. Create a shop leaves the demo: on iOS it opens the existing create-shop form, and on the website it returns to sign-in with the shop code.
+
+A member who is not the owner sees the same plan card, chip, and iOS paywall as the owner. They can subscribe and restore, because the purchase is for the shop. Apple’s reviewer can sign in as a non-owner, or use the Review Shop, and open Account → Subscription. On the website they still see text only. Sign-in, account delete, and the billing endpoints stay available while shop data is blocked.
 
 ### What to do in App Store Connect
 
 This repo does not create the product or the keys. On a Mac, in Xcode and App Store Connect:
 
-1. Create a subscription group and an auto-renewable product with id `com.fleetfiles.shop.monthly` at $49.99 per month. Add a 30-day free-trial introductory offer. The app reads trial status from the transaction. It does not hardcode 30 days.
+1. Create a subscription group and an auto-renewable product with id `com.fleetfiles.shop.monthly` at $49.99 per month. Add a one-month free trial introductory offer. The app reads trial status from the transaction. It does not hardcode the trial length.
 2. Set the Production and Sandbox Server Notification URLs to `https://fleet-files.onrender.com/api/apple/notifications`, Version 2.
 3. Complete the Paid Apps agreement, tax, and banking.
 4. Enable the In-App Purchase capability on the app id `com.fleetfiles.shop`. The shared Xcode scheme points at `ios/App/App/FleetFiles.storekit` for local StoreKit testing.

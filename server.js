@@ -196,7 +196,11 @@ async function main(opts = {}) {
   const same = (a, b) => { const x = Buffer.from(sha(a)), y = Buffer.from(sha(b)); return crypto.timingSafeEqual(x, y); };
   const pinOk = p => /^\d{4,8}$/.test(String(p || ''));
   const pub = u => ({ id: u.id, name: u.name, role: u.role, is_owner: !!u.is_owner, created_at: u.created_at });
-  const shopPub = shop => shop ? { name: shop.name, code: shop.code, uuid: shop.uuid || null, billing_status: shop.billing_status || 'none', is_trial: !!shop.is_trial, expires_at: shop.expires_at || null } : null;
+  const shopPub = shop => {
+    if (!shop) return null;
+    const exempt = billing.shopExempt(shop, exemptShops());
+    return { name: shop.name, code: shop.code, uuid: shop.uuid || null, billing_status: shop.billing_status || 'none', is_trial: !!shop.is_trial, expires_at: shop.expires_at || null, billing_enforced: enforced(), billing_exempt: exempt, subscribe_prompt: billing.shopLocked(shop, enforced(), exemptShops()) };
+  };
   const admins = shop => get("SELECT COUNT(*) c FROM users WHERE role='admin' AND shop_id=?", [shop]).c;
   const fails = new Map(); // simple brute-force guard: 8 wrong tries per IP+name per 15 min
   const tooMany = ip => { const f = fails.get(ip); return f && f.n >= 8 && Date.now() - f.t < 15 * 60e3; };
@@ -246,6 +250,8 @@ async function main(opts = {}) {
   app.use(express.static(path.join(__dirname, 'public'), { setHeaders: (res, p) => { if (p.endsWith('sw.js')) res.set('Cache-Control', 'no-cache'); } }));
   const appleProduct = () => billing.productId(opts.productId);
   const enforced = () => billing.billingEnforced(opts.billingEnforced);
+  // Shop 1 is always exempt inside shopExempt. This list is ids or codes. Unset stays empty.
+  const exemptShops = () => opts.billingExempt != null ? opts.billingExempt : process.env.BILLING_EXEMPT_SHOPS;
   const appleRoots = opts.roots || billing.loadAppleRoots();
   const appAppleId = opts.appAppleId != null ? opts.appAppleId : process.env.APPLE_APP_ID;
   const verifiers = billing.createVerifiers({ roots: appleRoots, bundleId: billing.BUNDLE_ID, appAppleId, enableOnlineChecks: opts.enableOnlineChecks != null ? opts.enableOnlineChecks : /^(1|true|yes)$/i.test(String(process.env.APPLE_ONLINE_CHECKS || '')) });
@@ -289,7 +295,7 @@ async function main(opts = {}) {
   app.get('/support', (req, res) => {
     const email = supportEmail();
     const mail = `<p>Developer: <a href="mailto:${htmlEsc(email)}">${htmlEsc(email)}</a></p><a class="btn primary block" href="mailto:${htmlEsc(email)}">Email ${htmlEsc(email)}</a>`;
-    res.type('html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Fleet Files Support</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/ds.css"></head><body><main class="login" style="text-align:left;padding-top:48px"><h1>Support</h1><p>Questions about the app, a sign-in, or a machine record. Email the developer, or send a message an admin reads in the app.</p>${mail}<form id="f"><label for="name">Your name</label><input id="name" maxlength="80" autocomplete="name"><label for="contact">Email or phone</label><input id="contact" maxlength="120" autocomplete="email"><label for="message">Message</label><textarea id="message" maxlength="2000" required></textarea><button class="btn primary block" type="submit" style="margin-top:12px">Send</button><p class="err" id="e"></p><p class="mini" id="ok" hidden>Sent. The shop admin can read it in Fleet Files → Account → Support.</p></form><p style="margin-top:18px"><a href="/">Back to Fleet Files</a></p></main><script>document.getElementById('f').onsubmit=async function(ev){ev.preventDefault();const e=document.getElementById('e'),ok=document.getElementById('ok');e.textContent='';const message=document.getElementById('message').value.trim();if(message.length<2){e.textContent='Enter a message';return;}const r=await fetch('/api/support',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:document.getElementById('name').value,contact:document.getElementById('contact').value,message})}).catch(()=>null);const j=r?await r.json().catch(()=>({})):{};if(!r||!r.ok){e.textContent=(j&&j.error)||'Could not send. Check your connection.';return;}document.getElementById('f').querySelector('button').disabled=true;ok.hidden=false;};</script></body></html>`);
+    res.type('html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Fleet Files Support</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/ds.css"></head><body><main class="login" style="text-align:left;padding-top:48px"><h1>Support</h1><p>Questions about the app, a sign-in, or a machine record. Email the developer, or send a message an admin reads in the app.</p><p>Subscriptions are purchased in the Fleet Files iPhone app.</p>${mail}<form id="f"><label for="name">Your name</label><input id="name" maxlength="80" autocomplete="name"><label for="contact">Email or phone</label><input id="contact" maxlength="120" autocomplete="email"><label for="message">Message</label><textarea id="message" maxlength="2000" required></textarea><button class="btn primary block" type="submit" style="margin-top:12px">Send</button><p class="err" id="e"></p><p class="mini" id="ok" hidden>Sent. The shop admin can read it in Fleet Files → Account → Support.</p></form><p style="margin-top:18px"><a href="/">Back to Fleet Files</a></p></main><script>document.getElementById('f').onsubmit=async function(ev){ev.preventDefault();const e=document.getElementById('e'),ok=document.getElementById('ok');e.textContent='';const message=document.getElementById('message').value.trim();if(message.length<2){e.textContent='Enter a message';return;}const r=await fetch('/api/support',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:document.getElementById('name').value,contact:document.getElementById('contact').value,message})}).catch(()=>null);const j=r?await r.json().catch(()=>({})):{};if(!r||!r.ok){e.textContent=(j&&j.error)||'Could not send. Check your connection.';return;}document.getElementById('f').querySelector('button').disabled=true;ok.hidden=false;};</script></body></html>`);
   });
 
   const issueSession = (req, res, u) => { const token = newSession(u); const shop = get('SELECT * FROM shops WHERE id=?', [u.shop_id]);
@@ -337,7 +343,7 @@ async function main(opts = {}) {
     const shop = get('SELECT * FROM shops WHERE id=?', [u.shop_id]);
     if (!shop) return res.status(401).json({ error: 'Please sign in' });
     req.user = u; req.shop = shop; req.perms = permsFor(u); req.tokenHash = s.token_hash;
-    if (billing.shopLocked(shop, enforced()) && !billingOpen(req.path)) return res.status(402).json({ error: 'This shop’s subscription is not active', billing_status: shop.billing_status || 'none' });
+    if (billing.shopLocked(shop, enforced(), exemptShops()) && !billingOpen(req.path)) return res.status(402).json({ error: 'This shop’s subscription is not active', billing_status: shop.billing_status || 'none', billing_enforced: true, subscribe_prompt: true });
     next(); };
   const need = p => (req, res, next) => req.perms[p] ? next() : res.status(403).json({ error: 'You don’t have permission to do that. Ask an admin.' });
   const adminOnly = (req, res, next) => req.user.role === 'admin' ? next() : res.status(403).json({ error: 'Admins only' });
