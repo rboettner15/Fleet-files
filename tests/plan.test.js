@@ -57,7 +57,7 @@ describe('plan card, banner, and gating', () => {
     }
     assert.equal(ffBanner({ billing_status: 'active' }, { native: false }).show, false);
     assert.equal(ffCard(trialShop, { native: true }).webText, '');
-    const pay = appSrc.slice(appSrc.indexOf('function showPaywall'), appSrc.indexOf('function openBillingGate'));
+    const pay = appSrc.slice(appSrc.indexOf('async function showPaywall'), appSrc.indexOf('function wireGateActions'));
     assert.doesNotMatch(pay, /Subscriptions are purchased in the Fleet Files iPhone app/);
     assert.doesNotMatch(pay, /iPhone app/);
   });
@@ -139,7 +139,17 @@ describe('billing exemptions and store copy', () => {
     assert.doesNotMatch(render, /BILLING_ENFORCED/);
     assert.doesNotMatch(render, /BILLING_EXEMPT_SHOPS/);
     assert.match(fs.readFileSync(path.join(root, 'public/icons.js'), 'utf8'), /"credit-card":/);
-    assert.match(fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8'), /fleet-files-v28/);
+    assert.match(fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8'), /fleet-files-v29/);
+    assert.match(appSrc, /id="payClose"/);
+    assert.match(appSrc, />Close</);
+    assert.match(appSrc, /await refreshBillingMe\(\)/);
+    assert.match(appSrc, /api\('\/me'\)/);
+    assert.match(appSrc, /id="gatescreen"/);
+    assert.match(appSrc, /id="gateSub"/);
+    assert.match(appSrc, /id="gateRestore"/);
+    assert.match(appSrc, /id="gateSup"/);
+    assert.match(appSrc, /Update iOS to subscribe/);
+    assert.doesNotMatch(appSrc, /Subscriptions open in the iOS app/);
     assert.match(appSrc, /id="plancard"/);
     assert.match(appSrc, /bar\.id='planbar'/);
     assert.match(appSrc, /id="planbarbtn"/);
