@@ -233,6 +233,55 @@ async function bootNative(){
   const Spl=nativePlugin('SplashScreen');
   try{if(Spl)await Spl.hide();}catch(e){}
   document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[href]');if(!a)return;const href=a.getAttribute('href')||'';if(!/^https?:/i.test(href)&&!isPolicyUrl(href)&&!/^\/api\/docs\//.test(href))return;e.preventDefault();openExternal(isPolicyUrl(href)?new URL(href,location.origin).href:a.href);},true);
+  bootBilling();
+}
+let billingListening=false;
+function billingLabel(s){return {none:'No subscription',trial:'Free trial',active:'Active',grace:'Billing grace period',expired:'Expired',revoked:'Revoked'}[s]||'No subscription';}
+async function submitAndFinish(tx){
+  if(!tx||!tx.jws||tx.cancelled||tx.pending||!store.token)return;
+  const j=await api('/billing/transaction',{method:'POST',body:{signedTransaction:tx.jws}});
+  if(j&&j.shop){ME=ME||{};ME.shop=Object.assign({},ME.shop||{},j.shop);try{LS.ff_me=JSON.stringify(ME);}catch(e){}}
+  const P=nativePlugin('FleetBilling');
+  if(P&&tx.transactionId)await P.finish({transactionId:String(tx.transactionId)});
+}
+async function bootBilling(){
+  if(!isNative()||isDemo()||billingListening)return;
+  const P=nativePlugin('FleetBilling');
+  if(!P||typeof P.addListener!=='function')return;
+  billingListening=true;
+  try{await P.addListener('transactionUpdated',tx=>{submitAndFinish(tx).catch(()=>{});});}catch(e){billingListening=false;}
+}
+async function subscriptionSheet(){
+  const P=nativePlugin('FleetBilling');
+  let price='Price unavailable',productId='com.fleetfiles.shop.monthly';
+  try{const r=await fetch(apiOrigin()+'/api/config',{credentials:'include'});const j=await r.json();if(j&&j.product_id)productId=j.product_id;}catch(e){}
+  if(P){try{const p=await P.getProduct({productId});if(p&&p.displayPrice)price=p.displayPrice+(p.period==='month'?'/month':(p.period?'/'+p.period:''));}catch(e){}}
+  const status=(ME&&ME.shop&&ME.shop.billing_status)||'none';
+  modal(`<h2>Fleet Files Shop</h2>
+   <p style="font-size:22px;font-weight:700;margin:8px 0">${esc(price)}</p>
+   <p class="mini">Status: ${esc(billingLabel(status))}</p>
+   <div class="row" style="margin-top:12px"><button class="btn primary" id="sub">Subscribe</button><button class="btn" id="cancelSub">Cancel</button></div>
+   <p class="mini" style="margin-top:14px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap;align-items:center">
+    <button class="linkbtn" id="restore" type="button" style="color:var(--muted)">Restore Purchases</button>
+    <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/" target="_blank" rel="noopener">Terms of Use</a>
+    <a href="https://fleet-files.onrender.com/privacy" target="_blank" rel="noopener">Privacy Policy</a>
+   </p>`);
+  $('#sub').onclick=async()=>{
+    if(!P)return toast('Subscriptions open in the iOS app');
+    const uuid=ME&&ME.shop&&ME.shop.uuid;if(!uuid)return toast('Sign in again before subscribing');
+    try{const res=await P.purchase({productId,appAccountToken:uuid});
+      if(!res||res.cancelled)return;if(res.pending)return toast('Purchase is pending');
+      await submitAndFinish(res);toast('Subscribed');close();
+    }catch(e){toast((e&&e.message)||'Could not subscribe');}
+  };
+  $('#cancelSub').onclick=async()=>{if(!P)return;try{await P.manage();}catch(e){toast((e&&e.message)||'Could not open subscriptions');}};
+  $('#restore').onclick=async()=>{
+    if(!P)return;
+    try{const res=await P.restore();const list=(res&&res.transactions)||[];
+      for(const tx of list)await submitAndFinish(tx);
+      toast(list.length?'Purchases restored':'No purchases to restore');
+    }catch(e){toast((e&&e.message)||'Could not restore');}
+  };
 }
 async function api(path,opt={}){
   if(isDemo())return demoApi(path,opt);
@@ -265,8 +314,8 @@ window.addEventListener('hashchange',route);
 function login(){
   header('Fleet Files');document.body.classList.add('login-bg');$('#menu').hidden=true;
   app.innerHTML=`<div class="login"><div class="login-wm"><span class="wm-y">${WM_MARK}</span><span>FLEET<span class="wm-y"> FILES</span></span></div><div class="login-tag">Equipment, parts and tasks for the shop</div>
-  <p class="mini">${isNative()?'Each shop has its own records. Sign in with your shop code, or create a new shop. Try Demo never uses the company database.':'Sign in with your name and PIN. Ask the shop admin if you don’t have one. This phone will remember you.'}</p>
-  ${isNative()?'<label for="shop">Shop code</label><input id="shop" value="'+esc(LS.ff_shop||'')+'" autocapitalize="off" autocomplete="off">':''}
+  <p class="mini">${isNative()?'Each shop has its own records. Sign in with your shop code, or create a new shop. Try Demo never uses the company database.':'Sign in with your name and PIN. Leave the shop code blank for the original shop. Ask the shop admin if you don’t have one. This phone will remember you.'}</p>
+  <label for="shop">Shop code</label><input id="shop" value="${esc(LS.ff_shop||'')}" autocapitalize="off" autocomplete="off" placeholder="${isNative()?'':'Optional'}">
   <label for="n">Your name</label><input id="n" value="${esc(store.name)}" autocomplete="username" autocapitalize="words">
   <label for="c">PIN</label><input id="c" type="password" inputmode="numeric" autocomplete="current-password">
   <div class="err" id="e"></div><button class="btn primary block" id="go" style="margin-top:6px">Sign in</button>
@@ -279,11 +328,12 @@ function login(){
   const go=async()=>{const c=$('#c').value.trim(),n=$('#n').value.trim();
     if(!c||!n)return $('#e').textContent='Please fill in both boxes.';
     const body={name:n,pin:c};
-    if(isNative()){body.shop=($('#shop')&&$('#shop').value||'').trim();if(!body.shop)return $('#e').textContent='Enter your shop code, or create a new shop.';}
+    body.shop=($('#shop')&&$('#shop').value||'').trim();
+    if(isNative()&&!body.shop)return $('#e').textContent='Enter your shop code, or create a new shop.';
     const r=await fetch(apiOrigin()+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'include',body:JSON.stringify(body)}).catch(()=>null);
     const j=r?await r.json().catch(()=>({})):{};
     if(!r||!r.ok)return $('#e').textContent=r?(j.error||'Name or PIN is not right.'):'No connection.';
-    store.token=j.token;store.name=j.user.name;if(j.shop&&j.shop.code)LS.ff_shop=j.shop.code;ME={user:j.user,perms:j.perms,shop:j.shop};LS.ff_me=JSON.stringify(ME);LS.removeItem('ff_code');$('#menu').hidden=false;route();};
+    store.token=j.token;store.name=j.user.name;if(j.shop&&j.shop.code)LS.ff_shop=j.shop.code;ME={user:j.user,perms:j.perms,shop:j.shop};LS.ff_me=JSON.stringify(ME);LS.removeItem('ff_code');$('#menu').hidden=false;bootBilling();route();};
   $('#go').onclick=go;$('#c').onkeydown=e=>{if(e.key==='Enter')go();};
   if($('#newshop'))$('#newshop').onclick=()=>{modal(`<h2>Create a shop</h2><p class="mini">This shop’s records stay separate from every other shop.</p><label for="snm">Shop name</label><input id="snm" maxlength="80"><label for="yn">Your name</label><input id="yn" maxlength="80"><label for="yp">PIN (4–8 digits)</label><input id="yp" type="password" inputmode="numeric" maxlength="8"><div class="err" id="er"></div><div class="row" style="margin-top:12px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Create shop</button></div>`);
     $('#x').onclick=close;
@@ -292,7 +342,7 @@ function login(){
       const r=await fetch(apiOrigin()+'/api/shops',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'include',body:JSON.stringify({shopName,name,pin})}).catch(()=>null);
       const j=r?await r.json().catch(()=>({})):{};
       if(!r||!r.ok)return $('#er').textContent=r?(j.error||'Could not create the shop'):'No connection.';
-      store.token=j.token;store.name=j.user.name;if(j.shop&&j.shop.code)LS.ff_shop=j.shop.code;ME={user:j.user,perms:j.perms,shop:j.shop};LS.ff_me=JSON.stringify(ME);close();$('#menu').hidden=false;toast('Shop code '+((j.shop&&j.shop.code)||''));route();};};
+      store.token=j.token;store.name=j.user.name;if(j.shop&&j.shop.code)LS.ff_shop=j.shop.code;ME={user:j.user,perms:j.perms,shop:j.shop};LS.ff_me=JSON.stringify(ME);close();$('#menu').hidden=false;bootBilling();toast('Shop code '+((j.shop&&j.shop.code)||''));route();};};
 }
 
 let routeMe=0;
@@ -427,7 +477,7 @@ function editForm(e){
       else{await api('/equipment/'+e.id,{method:'PUT',body:b});close();toast('Saved');detail(e.id);}}catch(x){toast(x.message);}};
   if(!isNew)$('#del').onclick=()=>adminConfirm(`Delete “${esc(e.name)}”?`,'This permanently removes the equipment and all of its notes and service records. This cannot be undone.','Delete',async()=>{await api('/equipment/'+e.id,{method:'DELETE'});close();toast('Deleted');location.hash='';list();});
 }
-function signOutLocal(){LS.removeItem('ff_token');LS.removeItem('ff_me');ME=null;routeMe=0;close();route();}
+async function signOutLocal(){try{if(typeof ffClearDeviceCaches==='function')await ffClearDeviceCaches();}catch(e){}LS.removeItem('ff_token');LS.removeItem('ff_me');ME=null;routeMe=0;close();route();}
 function settings(){
   const nm=isDemo()?'Demo User':(ME&&ME.user.name)||store.name||'';const ini=nm.split(/\s+/).map(w=>w[0]||'').join('').slice(0,2).toUpperCase();
   const th=LS.ff_theme||'auto';
@@ -435,11 +485,13 @@ function settings(){
   modal(`<h2>Account</h2>
    <div class="acct-row"><div class="acct-av">${esc(ini)}</div><div><b>${esc(nm)}</b><div class="mini">${isAdmin()?'Admin':'Member'}</div></div></div>
 ${(ME&&ME.shop&&ME.shop.code)?`<p class="mini" style="margin-top:8px">Shop code <b>${esc(ME.shop.code)}</b></p>`:''}
+   ${(!isNative()&&!isDemo()&&ME&&ME.shop)?`<p class="mini">Billing: ${esc(billingLabel(ME.shop.billing_status))}</p>`:''}
    <div class="sub-h">Appearance</div>
    <div class="seg" id="thm">${[['auto','sun-moon','Auto'],['light','sun','Light'],['dark','moon','Dark']].map(([v,i,l])=>`<button data-th="${v}" class="${th===v?'on':''}">${ic(i,18)}${l}</button>`).join('')}</div>
    <div class="menu-list">
     ${isAdmin()?`<button id="ppl">${ic('users',20)}<span class="grow">People & permissions</span>${ic('chevron-right',18)}</button>`:''}
     ${can('lists_edit')?`<button id="lst">${ic('list',20)}<span class="grow">Edit lists</span>${ic('chevron-right',18)}</button>`:''}
+    ${isNative()&&!isDemo()?`<button id="subscr">${ic('file-text',20)}<span class="grow">Subscription</span>${ic('chevron-right',18)}</button>`:''}
     <button id="sup">${ic('circle-help',20)}<span class="grow">Support</span>${ic('chevron-right',18)}</button>
     <button id="pv">${ic('file-text',20)}<span class="grow">Privacy &amp; Data</span>${ic('chevron-right',18)}</button>
     <button id="cr">${ic('image',20)}<span class="grow">Photo credits</span>${ic('chevron-right',18)}</button>
@@ -451,6 +503,7 @@ ${(ME&&ME.shop&&ME.shop.code)?`<p class="mini" style="margin-top:8px">Shop code 
   $('#thm').onclick=ev=>{const b=ev.target.closest('[data-th]');if(!b)return;LS.ff_theme=b.dataset.th;applyTheme();$('#thm').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));};
   if($('#ppl'))$('#ppl').onclick=peopleSheet;
   if($('#lst'))$('#lst').onclick=listsSheet;
+  if($('#subscr'))$('#subscr').onclick=()=>subscriptionSheet();
   $('#sup').onclick=()=>supportSheet();
   $('#cr').onclick=credits;
   $('#pv').onclick=privacySheet;

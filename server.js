@@ -3,12 +3,13 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const initSqlJs = require('sql.js');
-
-const PORT = process.env.PORT || 8080;
+const billing = require('./lib/billing');
 // FLEET_ADMIN_CODE is no longer used (v11): deletes are allowed by the signed-in person's role.
-const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.join(__dirname, 'data'), 'fleet.db');
 
-(async () => {
+async function main(opts = {}) {
+  const PORT = opts.port != null ? opts.port : (process.env.PORT || 8080);
+  const DB_FILE = opts.dbFile || process.env.DB_FILE || path.join(process.env.DATA_DIR || path.join(__dirname, 'data'), 'fleet.db');
+  const listen = opts.listen !== false;
   const SQL = await initSqlJs();
   fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
   const db = fs.existsSync(DB_FILE) ? new SQL.Database(fs.readFileSync(DB_FILE)) : new SQL.Database();
@@ -149,13 +150,38 @@ const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.jo
   db.exec(`CREATE TABLE IF NOT EXISTS shops(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, code TEXT NOT NULL UNIQUE, created_at TEXT);`);
   const SHOP_TABLES = ['users', 'equipment', 'notes', 'service_records', 'parts_v2', 'loose_parts', 'lists', 'todos', 'priority_items', 'checklists', 'inspections', 'documents', 'support_requests'];
   for (const t of SHOP_TABLES) if (!hasCol(t, 'shop_id')) db.exec(`ALTER TABLE ${t} ADD COLUMN shop_id INTEGER`);
+  // Billing lives only on the shop row. uuid is a random id, never derived from a person.
+  for (const [col, def] of [
+    ['uuid', 'TEXT'],
+    ['billing_status', "TEXT NOT NULL DEFAULT 'none'"],
+    ['product_id', 'TEXT'],
+    ['original_transaction_id', 'TEXT'],
+    ['latest_transaction_id', 'TEXT'],
+    ['expires_at', 'TEXT'],
+    ['is_trial', 'INTEGER NOT NULL DEFAULT 0'],
+    ['environment', 'TEXT'],
+    ['billing_updated_at', 'TEXT'],
+  ]) if (!hasCol('shops', col)) db.exec(`ALTER TABLE shops ADD COLUMN ${col} ${def}`);
+  db.exec(`CREATE TABLE IF NOT EXISTS processed_notifications(
+    notification_uuid TEXT PRIMARY KEY,
+    type TEXT,
+    received_at TEXT NOT NULL,
+    shop_id INTEGER
+  );`);
+  if (!hasCol('processed_notifications', 'shop_id')) db.exec('ALTER TABLE processed_notifications ADD COLUMN shop_id INTEGER');
   if (!get('SELECT id FROM shops WHERE id=1')) {
     const code = crypto.randomBytes(9).toString('base64url');
-    db.run("INSERT INTO shops(id,name,code,created_at) VALUES(1,'Shop',?,?)", [code, now()]);
+    db.run("INSERT INTO shops(id,name,code,uuid,billing_status,created_at) VALUES(1,'Shop',?,?,'none',?)", [code, crypto.randomUUID(), now()]);
   }
+  for (const s of all("SELECT id FROM shops WHERE uuid IS NULL OR TRIM(uuid)=''")) db.run('UPDATE shops SET uuid=? WHERE id=?', [crypto.randomUUID(), s.id]);
+  db.run("UPDATE shops SET billing_status='none' WHERE billing_status IS NULL OR TRIM(billing_status)=''");
+  db.run('UPDATE shops SET is_trial=0 WHERE is_trial IS NULL');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS shops_uuid ON shops(uuid)');
+  db.exec('CREATE INDEX IF NOT EXISTS shops_original_tx ON shops(original_transaction_id)');
+  db.exec('CREATE INDEX IF NOT EXISTS processed_notifications_shop ON processed_notifications(shop_id)');
   for (const t of SHOP_TABLES) db.run(`UPDATE ${t} SET shop_id=1 WHERE shop_id IS NULL`);
   save();
-  const OWNER_PIN = String(process.env.FLEET_OWNER_PIN || process.env.FLEET_ACCESS_CODE || '').trim();
+  const OWNER_PIN = opts.ownerPin != null ? String(opts.ownerPin).trim() : String(process.env.FLEET_OWNER_PIN || process.env.FLEET_ACCESS_CODE || '').trim();
   const PERMS = { eq_add: 'Add equipment', eq_delete: 'Delete equipment', parts_add: 'Add parts (shop + machine)', parts_delete: 'Delete parts (shop + machine)',
     todo_add: 'Add to-dos', todo_delete: 'Delete to-dos', pri_add: 'Add priority items', pri_delete: 'Delete priority items', records_add: 'Add notes, service records, checklists, inspections & manuals',
     records_delete: 'Delete notes, service records, checklists, inspections & manuals', lists_edit: 'Edit chip lists (types, categories, status…)' };
@@ -170,7 +196,7 @@ const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.jo
   const same = (a, b) => { const x = Buffer.from(sha(a)), y = Buffer.from(sha(b)); return crypto.timingSafeEqual(x, y); };
   const pinOk = p => /^\d{4,8}$/.test(String(p || ''));
   const pub = u => ({ id: u.id, name: u.name, role: u.role, is_owner: !!u.is_owner, created_at: u.created_at });
-  const shopPub = shop => shop ? { name: shop.name, code: shop.code } : null;
+  const shopPub = shop => shop ? { name: shop.name, code: shop.code, uuid: shop.uuid || null, billing_status: shop.billing_status || 'none', is_trial: !!shop.is_trial, expires_at: shop.expires_at || null } : null;
   const admins = shop => get("SELECT COUNT(*) c FROM users WHERE role='admin' AND shop_id=?", [shop]).c;
   const fails = new Map(); // simple brute-force guard: 8 wrong tries per IP+name per 15 min
   const tooMany = ip => { const f = fails.get(ip); return f && f.n >= 8 && Date.now() - f.t < 15 * 60e3; };
@@ -218,7 +244,38 @@ const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.jo
   const privacyHtml = () => fs.readFileSync(path.join(__dirname, 'legal', 'privacy.html'), 'utf8').split('{{CONTACT_EMAIL}}').join(PRIVACY_CONTACT.replace(/[&<>"']/g, ''));
   app.get(['/privacy', '/privacy.html', '/privacy-policy'], (req, res) => { res.set('Cache-Control', 'no-cache'); res.type('html').send(privacyHtml()); });
   app.use(express.static(path.join(__dirname, 'public'), { setHeaders: (res, p) => { if (p.endsWith('sw.js')) res.set('Cache-Control', 'no-cache'); } }));
-  app.get('/api/config', (req, res) => res.json({ support_email: supportEmail() || null }));
+  const appleProduct = () => billing.productId(opts.productId);
+  const enforced = () => billing.billingEnforced(opts.billingEnforced);
+  const appleRoots = opts.roots || billing.loadAppleRoots();
+  const appAppleId = opts.appAppleId != null ? opts.appAppleId : process.env.APPLE_APP_ID;
+  const verifiers = billing.createVerifiers({ roots: appleRoots, bundleId: billing.BUNDLE_ID, appAppleId, enableOnlineChecks: opts.enableOnlineChecks != null ? opts.enableOnlineChecks : /^(1|true|yes)$/i.test(String(process.env.APPLE_ONLINE_CHECKS || '')) });
+  if (!appAppleId && listen) console.log('Billing: APPLE_APP_ID is unset, so Production notifications wait until it is set. Sandbox verification still runs.');
+  const pruneNotifications = () => {
+    db.run('DELETE FROM processed_notifications WHERE received_at < ?', [billing.retentionCutoff()]);
+    save();
+  };
+  pruneNotifications();
+  const pruneTimer = setInterval(pruneNotifications, opts.pruneMs || 24 * 60 * 60 * 1000);
+  if (pruneTimer.unref) pruneTimer.unref();
+  const clearShopBilling = shopId => {
+    db.run("UPDATE shops SET billing_status='none', product_id=NULL, original_transaction_id=NULL, latest_transaction_id=NULL, expires_at=NULL, is_trial=0, environment=NULL, billing_updated_at=NULL WHERE id=?", [shopId]);
+    db.run('DELETE FROM processed_notifications WHERE shop_id=?', [shopId]);
+    save();
+  };
+  const applyBilling = (shopId, info, tx) => {
+    db.run('UPDATE shops SET billing_status=?, product_id=?, original_transaction_id=?, latest_transaction_id=?, expires_at=?, is_trial=?, environment=?, billing_updated_at=? WHERE id=?', [
+      info.billing_status,
+      tx && tx.productId ? String(tx.productId) : null,
+      tx && tx.originalTransactionId ? String(tx.originalTransactionId) : null,
+      tx && tx.transactionId ? String(tx.transactionId) : null,
+      info.expires_at || null,
+      info.is_trial ? 1 : 0,
+      tx && tx.environment ? String(tx.environment) : null,
+      now(),
+      shopId,
+    ]);
+  };
+  app.get('/api/config', (req, res) => res.json({ support_email: supportEmail() || null, product_id: appleProduct(), billing_enforced: enforced() }));
   app.post('/api/support', (req, res) => {
     if (supportLimited(req.ip || 'ip')) return res.status(429).json({ error: 'Too many messages. Wait an hour and try again.' });
     const message = clip(req.body && req.body.message, 2000);
@@ -242,8 +299,14 @@ const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.jo
     const ip = req.ip + '|' + shopCode.toLowerCase() + '|' + name.toLowerCase();
     if (tooMany(ip)) return res.status(429).json({ error: 'Too many wrong tries. Wait 15 minutes.' });
     if (!name || !pin) return res.status(400).json({ error: 'Enter your name and PIN' });
-    const shop = shopCode ? get('SELECT * FROM shops WHERE code=?', [shopCode]) : get('SELECT * FROM shops WHERE id=1');
-    if (!shop) { fail(ip); return res.status(401).json({ error: 'Name or PIN is not right' }); }
+    let shop;
+    if (shopCode) {
+      shop = get('SELECT * FROM shops WHERE code=?', [shopCode]);
+      if (!shop) { fail(ip); return res.status(401).json({ error: 'That shop code is not right' }); }
+    } else {
+      shop = get('SELECT * FROM shops WHERE id=1');
+      if (!shop) { fail(ip); return res.status(401).json({ error: 'Name or PIN is not right' }); }
+    }
     let u = null;
     if (shop.id === 1 && OWNER_PIN && same(pin, OWNER_PIN)) { u = get('SELECT * FROM users WHERE is_owner=1 AND shop_id=1');
       if (!u) { const id = run("INSERT INTO users(name,role,is_owner,shop_id,created_at,updated_at) VALUES(?,'admin',1,1,?,?)", [name, now(), now()]); u = get('SELECT * FROM users WHERE id=?', [id]); } }
@@ -261,16 +324,21 @@ const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.jo
     if (!name) return res.status(400).json({ error: 'Enter your name' });
     if (!pinOk(pin)) return res.status(400).json({ error: 'PIN must be 4–8 digits' });
     const code = crypto.randomBytes(9).toString('base64url');
-    const shopId = run('INSERT INTO shops(name,code,created_at) VALUES(?,?,?)', [shopName, code, now()]);
+    const shopId = run('INSERT INTO shops(name,code,uuid,billing_status,created_at) VALUES(?,?,?,?,?)', [shopName, code, crypto.randomUUID(), 'none', now()]);
     seedShopLists(shopId);
     const salt = crypto.randomBytes(16).toString('hex');
     const id = run('INSERT INTO users(name,pin_salt,pin_hash,role,is_owner,shop_id,created_at,updated_at) VALUES(?,?,?,?,1,?,?,?)', [name, salt, hashPin(pin, salt), 'admin', shopId, now(), now()]);
     issueSession(req, res, get('SELECT * FROM users WHERE id=?', [id]));
   });
+  const billingOpen = p => p === '/me' || p === '/logout' || p === '/me/delete' || p === '/billing/transaction' || p === '/shop';
   const auth = (req, res, next) => { const t = tokenFrom(req);
     const s = t && get('SELECT * FROM sessions WHERE token_hash=?', [sha(t)]); const u = s && get('SELECT * FROM users WHERE id=?', [s.user_id]);
     if (!u || !u.shop_id) return res.status(401).json({ error: 'Please sign in' });
-    req.user = u; req.perms = permsFor(u); req.tokenHash = s.token_hash; next(); };
+    const shop = get('SELECT * FROM shops WHERE id=?', [u.shop_id]);
+    if (!shop) return res.status(401).json({ error: 'Please sign in' });
+    req.user = u; req.shop = shop; req.perms = permsFor(u); req.tokenHash = s.token_hash;
+    if (billing.shopLocked(shop, enforced()) && !billingOpen(req.path)) return res.status(402).json({ error: 'This shop’s subscription is not active', billing_status: shop.billing_status || 'none' });
+    next(); };
   const need = p => (req, res, next) => req.perms[p] ? next() : res.status(403).json({ error: 'You don’t have permission to do that. Ask an admin.' });
   const adminOnly = (req, res, next) => req.user.role === 'admin' ? next() : res.status(403).json({ error: 'Admins only' });
   const api = express.Router(); api.use(auth);
@@ -278,6 +346,45 @@ const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.jo
   api.get('/check', (req, res) => res.json({ ok: true }));
   api.get('/me', (req, res) => res.json({ user: pub(req.user), perms: req.perms, labels: PERMS, shop: shopPub(get('SELECT * FROM shops WHERE id=?', [sid(req)])) }));
   api.post('/logout', (req, res) => { db.run('DELETE FROM sessions WHERE token_hash=?', [req.tokenHash]); save(); res.set('Set-Cookie', sessionCookie(req, '')); res.json({ ok: true }); });
+  api.post('/billing/transaction', async (req, res) => {
+    const signed = req.body && req.body.signedTransaction;
+    if (typeof signed !== 'string' || signed.split('.').length !== 3) return res.status(400).json({ error: 'Verification failed' });
+    let tx;
+    try { tx = await billing.verifyWith(verifiers, 'verifyAndDecodeTransaction', signed); }
+    catch (e) { return res.status(400).json({ error: 'Verification failed' }); }
+    if (tx.productId !== appleProduct()) return res.status(400).json({ error: 'That product is not this shop’s subscription' });
+    if (!billing.uuidsEqual(tx.appAccountToken, req.shop.uuid)) return res.status(403).json({ error: 'This purchase is for a different shop' });
+    const info = billing.billingFromTransaction(tx);
+    applyBilling(req.shop.id, info, tx);
+    save();
+    const shop = get('SELECT * FROM shops WHERE id=?', [req.shop.id]);
+    res.json({ ok: true, billing_status: info.billing_status, is_trial: !!info.is_trial, expires_at: info.expires_at, shop: shopPub(shop) });
+  });
+  const deleteShop = shopId => {
+    if (Number(shopId) === 1) return { error: 'The original shop can’t be deleted', status: 400 };
+    const docs = all('SELECT stored_name FROM documents WHERE shop_id=?', [shopId]);
+    for (const d of docs) { try { fs.rmSync(path.join(DOCS_DIR, path.basename(d.stored_name || '')), { force: true }); } catch (e) {} }
+    db.run('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE shop_id=?)', [shopId]);
+    db.run('DELETE FROM processed_notifications WHERE shop_id=?', [shopId]);
+    db.run('DELETE FROM equipment WHERE shop_id=?', [shopId]);
+    for (const t of ['loose_parts', 'lists', 'todos', 'priority_items', 'support_requests', 'users']) db.run(`DELETE FROM ${t} WHERE shop_id=?`, [shopId]);
+    db.run('DELETE FROM settings WHERE key=?', ['member_perms:' + shopId]);
+    db.run('DELETE FROM shops WHERE id=?', [shopId]);
+    save();
+    return { ok: true };
+  };
+  api.delete('/shop', (req, res) => {
+    if (!req.user.is_owner) return res.status(403).json({ error: 'Only the shop owner can delete the shop' });
+    const pin = String((req.body && req.body.pin) || '').trim();
+    const u = req.user;
+    const ownerEnv = u.is_owner && u.shop_id === 1 && OWNER_PIN && same(pin, OWNER_PIN);
+    const hashed = !!(u.pin_hash && u.pin_salt && same(hashPin(pin, u.pin_salt), u.pin_hash));
+    if (!pin || !(ownerEnv || hashed)) return res.status(401).json({ error: 'PIN is not right' });
+    const result = deleteShop(u.shop_id);
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.set('Set-Cookie', sessionCookie(req, ''));
+    res.json({ ok: true });
+  });
   // Guideline 5.1.1(v): the signed-in person can delete their own account. Shop equipment stays. Their name is removed from records they wrote.
   api.post('/me/delete', (req, res) => {
     const pin = String((req.body && req.body.pin) || '').trim();
@@ -285,6 +392,9 @@ const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.jo
     const ownerEnv = u.is_owner && u.shop_id === 1 && OWNER_PIN && same(pin, OWNER_PIN);
     const hashed = !!(u.pin_hash && u.pin_salt && same(hashPin(pin, u.pin_salt), u.pin_hash));
     if (!pin || !(ownerEnv || hashed)) return res.status(401).json({ error: 'PIN is not right' });
+    // The shop stays, including its equipment. The owner's account delete clears that shop's billing.
+    // A coworker's account delete does not. Removing a person in People does not either.
+    if (u.is_owner) clearShopBilling(u.shop_id);
     anonymizePerson(u.name, u.shop_id);
     db.run('DELETE FROM sessions WHERE user_id=?', [u.id]);
     db.run('DELETE FROM users WHERE id=?', [u.id]);
@@ -317,6 +427,7 @@ const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.jo
   api.delete('/people/:id', adminOnly, (req, res) => { const u = get('SELECT * FROM users WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]); if (!u) return res.status(404).json({ error: 'Not found' });
     if (u.is_owner) return res.status(400).json({ error: 'The owner can’t be removed' });
     if (u.role === 'admin' && admins(sid(req)) <= 1) return res.status(400).json({ error: 'You need at least one admin' });
+    // Removes this person only. The shop and its billing stay.
     db.run('DELETE FROM sessions WHERE user_id=?', [u.id]); run('DELETE FROM users WHERE id=? AND shop_id=?', [u.id, sid(req)]); res.json({ ok: true }); });
   api.put('/permissions', adminOnly, (req, res) => { const cur = memberPerms(sid(req)); for (const k of Object.keys(PERMS)) if (typeof req.body[k] === 'boolean') cur[k] = req.body[k];
     const key = 'member_perms:' + sid(req);
@@ -586,7 +697,48 @@ const DB_FILE = process.env.DB_FILE || path.join(process.env.DATA_DIR || path.jo
     res.json({ ok: true });
   });
 
+  app.post('/api/apple/notifications', async (req, res) => {
+    const signedPayload = req.body && req.body.signedPayload;
+    if (typeof signedPayload !== 'string' || signedPayload.split('.').length !== 3) return res.status(400).json({ error: 'Verification failed' });
+    let note;
+    try { note = await billing.verifyWith(verifiers, 'verifyAndDecodeNotification', signedPayload); }
+    catch (e) { return res.status(400).json({ error: 'Verification failed' }); }
+    const data = note.data || {};
+    let tx = null, renewal = null;
+    try {
+      if (typeof data.signedTransactionInfo === 'string') tx = await billing.verifyWith(verifiers, 'verifyAndDecodeTransaction', data.signedTransactionInfo);
+      if (typeof data.signedRenewalInfo === 'string') renewal = await billing.verifyWith(verifiers, 'verifyAndDecodeRenewalInfo', data.signedRenewalInfo);
+    } catch (e) { return res.status(400).json({ error: 'Verification failed' }); }
+    const uuid = note.notificationUUID;
+    if (!uuid) return res.status(400).json({ error: 'Verification failed' });
+    pruneNotifications();
+    if (get('SELECT notification_uuid FROM processed_notifications WHERE notification_uuid=?', [uuid])) return res.json({ ok: true });
+    let shop = null;
+    if (tx && tx.appAccountToken) shop = get('SELECT * FROM shops WHERE uuid=? COLLATE NOCASE', [String(tx.appAccountToken)]);
+    if (!shop && tx && tx.originalTransactionId) shop = get('SELECT * FROM shops WHERE original_transaction_id=?', [String(tx.originalTransactionId)]);
+    const info = billing.billingFromNotification(note.notificationType, note.subtype, tx, renewal);
+    if (shop && info && (!tx || !tx.productId || tx.productId === appleProduct())) applyBilling(shop.id, info, tx);
+    db.run('INSERT INTO processed_notifications(notification_uuid, type, received_at, shop_id) VALUES(?,?,?,?)', [uuid, note.notificationType || '', now(), shop ? shop.id : null]);
+    pruneNotifications();
+    save();
+    res.json({ ok: true });
+  });
+
   app.use('/api', api);
-  app.use((err, req, res, next) => err && err.type === 'entity.too.large' ? res.status(413).json({ error: 'File is too big (max 25 MB)' }) : next(err));
-  app.listen(PORT, () => console.log(`Fleet Files on :${PORT}`));
-})();
+  app.use((err, req, res, next) => {
+    if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'File is too big (max 25 MB)' });
+    if (err && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) {
+      if (req.path === '/api/apple/notifications') return res.status(400).json({ error: 'Verification failed' });
+      return res.status(400).json({ error: 'Bad request' });
+    }
+    return next(err);
+  });
+  let server = null;
+  if (listen) server = await new Promise(resolve => { const s = app.listen(PORT, () => { console.log(`Fleet Files on :${s.address().port}`); resolve(s); }); });
+  return { app, db, get, all, prune: pruneNotifications, DB_FILE, port: server ? server.address().port : null, close: () => new Promise(resolve => { clearInterval(pruneTimer); if (server) server.close(() => resolve()); else resolve(); }) };
+}
+
+if (require.main === module) {
+  main().catch(err => { console.error(err && err.message ? err.message : err); process.exit(1); });
+}
+module.exports = { main };

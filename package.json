@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test --test-concurrency=1 tests/*.test.js",
     "ios:sync": "cap sync ios"
   },
   "keywords": [],
@@ -12,6 +12,7 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "@apple/app-store-server-library": "^3.1.0",
     "@fontsource/oxanium": "^5.3.0",
     "express": "^5.3.0",
     "sql.js": "^1.15.2"
