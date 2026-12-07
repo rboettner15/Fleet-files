@@ -13,7 +13,9 @@ const $=s=>document.querySelector(s), app=$('#app');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get token(){return LS.ff_token},set token(v){LS.ff_token=v},get name(){return LS.ff_name||''},set name(v){LS.ff_name=v}};
 const state={q:'',type:'all',status:'all',tab:'notes'};
-const typeImg=t=>window.FF_PHOTOS?window.FF_PHOTOS[(TYPES.includes(t)?t:'other').replace(' ','-')]:'/photos/'+(TYPES.includes(t)?t:'other').replace(' ','-')+'.jpg';
+const sameCI=(a,b)=>String(a??'').trim().toLowerCase()===String(b??'').trim().toLowerCase();
+const typeKey=t=>{const s=String(t||'').trim().toLowerCase();if(TYPES.includes(s))return s;const hits=TYPES.filter(x=>x!=='other'&&s.includes(x)).sort((a,b)=>b.length-a.length);return hits[0]||'other';};
+const typeImg=t=>{const hit=typeKey(t);return window.FF_PHOTOS?window.FF_PHOTOS[hit.replace(' ','-')]:'/photos/'+hit.replace(' ','-')+'.jpg';};
 const fmtDate=d=>d?new Date(d.length===10?d+'T12:00:00':d).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):'—';
 const fmtTime=d=>new Date(d).toLocaleString(undefined,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});
 // status color follows the list role (so renaming keeps the color); custom statuses are blue
@@ -46,6 +48,8 @@ async function demoApi(path,opt){
   if(!d.checklists){d.checklists=[];d.inspections=[];d.equipment.filter(e=>e.is_example).forEach(e=>d.checklists.push({id:nid(),equipment_id:e.id,name:'Daily Pre-Op Inspection',items:DEMO_CHECK.slice(),is_example:1,created_at:now,updated_at:now}));demoSave(d);}
   if(path==='/check')return{ok:true};
   if(m==='DELETE'&&(x=path.match(/^\/(notes|service|inspections)\/(\d+)$/))){const k=x[1],id=+x[2];d[k]=(d[k]||[]).filter(r=>r.id!==id);demoSave(d);return{ok:true};}
+  if(m==='PUT'&&(x=path.match(/^\/notes\/(\d+)$/))){const n=(d.notes||[]).find(r=>r.id===+x[1]);if(!n)throw new Error('Not found');const body=String(b.body||'').trim();if(!body)throw new Error('Name and note text required');n.body=body;demoSave(d);return{ok:true};}
+  if(m==='PUT'&&(x=path.match(/^\/service\/(\d+)$/))){const s=(d.service||[]).find(r=>r.id===+x[1]);if(!s)throw new Error('Not found');if(!b.date||!String(b.work_done||'').trim())throw new Error('Date and work done required');Object.assign(s,num({...s,...clean(b),id:s.id},['meter','cost']));demoSave(d);return{ok:true};}
   if(path==='/me')return DEMO_ME;
   if(path==='/logout')return{ok:true};
   if(path==='/config')return{support_email:null};
@@ -77,8 +81,9 @@ async function demoApi(path,opt){
   {const L=d.lists,has=(k,v)=>L[k].find(o=>o.toLowerCase()===String(v).trim().toLowerCase()),add=(k,v)=>{v=String(v||'').trim();if(v&&!has(k,v)){L[k].push(v);return true;}return false;};
    const rec=k=>k==='type'||k==='status'?[d.equipment,k]:k==='todo_status'?[d.todos,'status']:k==='priority'?[d.todos,'priority']:k==='pri_status'?[d.pitems||[],'status']:k==='pri_category'?[d.pitems||[],'category']:[d.loose||[],k],R=L.roles;
    const rv=(k,r)=>Object.keys(R[k]||{}).find(v=>R[k][v]===r&&L[k].includes(v));
-   if((m==='POST'||m==='PUT')&&/^\/equipment(\/\d+)?$/.test(path)){add('type',b.type);add('status',b.status);}
-   if((m==='POST'||m==='PUT')&&/^\/loose(\/\d+)?$/.test(path)){add('category',b.category);add('stock',b.stock);}
+   const use=(k,v)=>{const hit=has(k,v);return hit||String(v||'').trim();};
+   if((m==='POST'||m==='PUT')&&/^\/equipment(\/\d+)?$/.test(path)){b.type=use('type',b.type);b.status=use('status',b.status);add('type',b.type);add('status',b.status);}
+   if((m==='POST'||m==='PUT')&&/^\/loose(\/\d+)?$/.test(path)){b.category=use('category',b.category);b.stock=use('stock',b.stock);add('category',b.category);add('stock',b.stock);}
    if(x=path.match(/^\/todos(?:\/(\d+))?(\/done)?$/)){const id=x[1]&&+x[1],t=id&&d.todos.find(o=>o.id===id);if(id&&!t)throw new Error('Not found');
      const eqn=o=>{const e=d.equipment.find(e=>e.id===+o.equipment_id);return{...o,equipment_name:e?e.name:null,equipment_unit:e?e.unit:null};};
      const doneV=rv('todo_status','done')||'Done',openV=rv('todo_status','open')||L.todo_status[0];
@@ -197,10 +202,25 @@ function cacheSet(path,j){try{const s=JSON.stringify(j);if(s.length>150000)retur
 async function openExternal(url){
   if(!url)return;
   if(/^data:/i.test(url)){window.open(url,'_blank');return;}
-  const abs=/^https?:/i.test(url)?url:(location.origin+url);
+  const abs=/^https?:/i.test(url)?url:(apiOrigin()||location.origin)+url;
   const B=nativePlugin('Browser');
   if(B){try{await B.open({url:abs});return;}catch(e){}}
   window.open(abs,'_blank','noopener');
+}
+async function openDemoDoc(e,d){
+  if(!isNative()){openExternal(d.data);return;}
+  const mime=d.mime||((String(d.data||'').match(/^data:([^;,]+)/)||[])[1]||'');
+  let view='<p class="mini">This file can’t be previewed here. Use Share to open it in another app.</p>';
+  if(/^image\//i.test(mime))view=`<img class="hero" alt="" src="${d.data}">`;
+  else if(/pdf/i.test(mime)||/\.pdf$/i.test(d.filename||''))view=`<iframe title="${esc(d.title)}" src="${d.data}" style="width:100%;height:60vh;border:0;background:#fff"></iframe>`;
+  modal(`<h2>${esc(d.title)}</h2><div class="mini">${esc(d.filename||'')}</div>${view}<button class="btn block" id="sh" type="button" style="margin-top:10px">Share</button><button class="btn block" id="x" type="button" style="margin-top:10px">Close</button>`);
+  $('#x').onclick=()=>docSheet(e,d);
+  $('#sh').onclick=async()=>{try{
+    const blob=await(await fetch(d.data)).blob();
+    const file=new File([blob],d.filename||'document',{type:mime||blob.type||'application/octet-stream'});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:d.title});return;}
+    await shareText(d.title,d.title);
+  }catch(x){if(x&&x.name==='AbortError')return;toast((x&&x.message)||'Could not share');}};
 }
 function shrinkDataUrl(url){return new Promise((res,rej)=>{const i=new Image();i.onload=()=>{const k=Math.min(1,1280/Math.max(i.width||1,i.height||1));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(i.width*k));c.height=Math.max(1,Math.round(i.height*k));c.getContext('2d').drawImage(i,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',0.72));};i.onerror=()=>rej(new Error('Could not read photo'));i.src=url;});}
 async function choosePhoto(){
@@ -217,7 +237,7 @@ function watchPhoto(input,apply){
     ev.preventDefault();
     try{const photo=await choosePhoto();if(photo)await apply(photo);}catch(e){const m=String(e&&(e.message||e)||'');if(!/cancel|dismiss/i.test(m))toast(m||'Could not read photo');}
   });
-  input.onchange=async ev=>{const f=ev.target.files&&ev.target.files[0];ev.target.value='';if(!f)return;try{await apply(await shrink(f));}catch{toast('Could not read photo');}};
+  input.onchange=async ev=>{const f=ev.target.files&&ev.target.files[0];ev.target.value='';if(!f)return;try{await apply(await shrink(f));}catch(e){toast((e&&e.message)||'Could not read photo');}};
 }
 async function shareText(title,text){
   const S=nativePlugin('Share');
@@ -228,15 +248,16 @@ async function shareText(title,text){
 async function syncPriorityReminder(items,ask){
   const N=nativePlugin('LocalNotifications');
   if(!N)return false;
+  const want=LS.ff_pri_remind==='1';
+  if(!want){try{await N.cancel({notifications:[{id:4101}]});}catch(e){}return false;}
   let perm;try{perm=await N.checkPermissions();}catch(e){perm=null;}
   if(ask&&(!perm||perm.display!=='granted')){try{perm=await N.requestPermissions();}catch(e){return false;}}
   if(!perm||perm.display!=='granted')return false;
-  const open=(items||[]).filter(t=>!piDone(t));
   try{await N.cancel({notifications:[{id:4101}]});}catch(e){}
+  const open=(items||[]).filter(t=>!piDone(t));
   if(!open.length)return true;
   const overdue=open.filter(t=>t.due_date&&t.due_date<today()).length;
-  const at=new Date();at.setDate(at.getDate()+1);at.setHours(7,0,0,0);
-  await N.schedule({notifications:[{id:4101,title:'Fleet Files priority',body:overdue?(overdue+' overdue · '+open.length+' open'):(open.length+' open priority item'+(open.length===1?'':'s')),schedule:{at:at.toISOString()}}]});
+  await N.schedule({notifications:[{id:4101,title:'Fleet Files priority',body:overdue?(overdue+' overdue · '+open.length+' open'):(open.length+' open priority item'+(open.length===1?'':'s')),schedule:{on:{hour:7,minute:0},repeats:true,allowWhileIdle:true}}]});
   return true;
 }
 async function bootNative(){
@@ -506,9 +527,10 @@ async function api(path,opt={}){
   const h={'Content-Type':'application/json','x-session':store.token||''};
   let r=null;
   try{r=await fetch(apiOrigin()+'/api'+path,{method,headers:h,credentials:'include',body:opt.body?JSON.stringify(opt.body):undefined});}catch(e){r=null;}
+  const offlineMiss='This screen hasn’t been saved for offline yet. Connect to load it.';
   if(!r){
-    if(method==='GET'){const c=cacheGet(path);if(c){$('#offline').hidden=false;return c;}}
-    throw new Error('No connection.');
+    if(method==='GET'){const c=cacheGet(path);if(c){$('#offline').hidden=false;return c;}throw new Error(offlineMiss);}
+    throw new Error('You are offline – changes need a connection');
   }
   const offline=r.status===503; $('#offline').hidden=!offline;
   const j=await r.json().catch(()=>({}));
@@ -519,7 +541,7 @@ async function api(path,opt={}){
     const err=new Error('billing-gate');err.billingGate=true;throw err;
   }
   if(!r.ok){
-    if(offline&&method==='GET'){const c=cacheGet(path);if(c)return c;}
+    if(offline&&method==='GET'){const c=cacheGet(path);if(c)return c;throw new Error(offlineMiss);}
     throw new Error(offline?'You are offline – changes need a connection':(j.error||'Error'));
   }
   if(method==='GET')cacheSet(path,j);
@@ -536,10 +558,12 @@ window.addEventListener('hashchange',route);
 function login(){
   header('Fleet Files');document.body.classList.add('login-bg');$('#menu').hidden=true;
   app.innerHTML=`<div class="login"><div class="login-wm"><span class="wm-y">${WM_MARK}</span><span>FLEET<span class="wm-y"> FILES</span></span></div><div class="login-tag">Equipment, parts and tasks for the shop</div>
-  <p class="mini">${isNative()?'Each shop has its own records. Sign in with your shop code, or create a new shop. Try Demo never uses the company database.':'Sign in with your name and PIN. Leave the shop code blank for the original shop. Ask the shop admin if you don’t have one. This phone will remember you.'}</p>
+  <p class="mini">${isNative()?'Each shop has its own records. Sign in with your shop code, name and PIN, or create a new shop. Try Demo never uses the company database. This device will remember you.':'Sign in with your name and PIN. Enter the shop code if you have one. This device will remember you.'}</p>
+  ${isNative()?'':'<p class="mini">New shop? Get the Fleet Files iPhone app.</p>'}
   <label for="shop">Shop code</label><input id="shop" value="${esc(LS.ff_shop||'')}" autocapitalize="off" autocomplete="off" placeholder="${isNative()?'':'Optional'}">
   <label for="n">Your name</label><input id="n" value="${esc(store.name)}" autocomplete="username" autocapitalize="words">
   <label for="c">PIN</label><input id="c" type="password" inputmode="numeric" autocomplete="current-password">
+  <button class="linkbtn" id="forgot" type="button">Forgot PIN?</button>
   <div class="err" id="e"></div><button class="btn primary block" id="go" style="margin-top:6px">Sign in</button>
   ${isNative()?'<button class="btn block" id="newshop" style="margin-top:12px">Create a new shop</button>':''}
   <button class="btn block demo-btn" id="demo" style="margin-top:12px">Try the demo</button><div class="mini" style="margin-top:6px">Demo uses example data only and saves nothing to the company database.</div>
@@ -547,11 +571,12 @@ function login(){
   <p class="mini privacy-note" style="margin-top:18px">Fleet Files saves your name, your shop’s records, photos and files to run the app. No ads. No tracking. ${PRIVACY_LINK()}</p></div>`;
   $('#demo').onclick=startDemo;
   $('#sup').onclick=()=>supportSheet();
+  $('#forgot').onclick=()=>{modal(`<h2>Forgot PIN?</h2><p>Ask your shop admin to reset it in Account → People &amp; permissions.</p><p class="mini">The shop owner can contact support from the sign-in screen.</p><button class="btn block" id="x" type="button">Close</button>`);$('#x').onclick=close;};
   const go=async()=>{const c=$('#c').value.trim(),n=$('#n').value.trim();
-    if(!c||!n)return $('#e').textContent='Please fill in both boxes.';
     const body={name:n,pin:c};
-    body.shop=($('#shop')&&$('#shop').value||'').trim();
-    if(isNative()&&!body.shop)return $('#e').textContent='Enter your shop code, or create a new shop.';
+    body.shop=($('#shop')&&$('#shop').value||'').replace(/\s+/g,'');
+    if(isNative()&&(!c||!n||!body.shop))return $('#e').textContent='Enter your shop code, name and PIN.';
+    if(!c||!n)return $('#e').textContent='Enter your name and PIN.';
     const r=await fetch(apiOrigin()+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'include',body:JSON.stringify(body)}).catch(()=>null);
     const j=r?await r.json().catch(()=>({})):{};
     if(!r||!r.ok)return $('#e').textContent=r?(j.error||'Name or PIN is not right.'):'No connection.';
@@ -564,7 +589,7 @@ function login(){
       const r=await fetch(apiOrigin()+'/api/shops',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'include',body:JSON.stringify({shopName,name,pin})}).catch(()=>null);
       const j=r?await r.json().catch(()=>({})):{};
       if(!r||!r.ok)return $('#er').textContent=r?(j.error||'Could not create the shop'):'No connection.';
-      store.token=j.token;store.name=j.user.name;if(j.shop&&j.shop.code)LS.ff_shop=j.shop.code;ME={user:j.user,perms:j.perms,shop:j.shop};LS.ff_me=JSON.stringify(ME);meReady=true;routeMe=1;close();$('#menu').hidden=false;bootBilling();toast('Shop code '+((j.shop&&j.shop.code)||''));route();if(isNative())showPaywall({locked:shopGated()});};};
+      store.token=j.token;store.name=j.user.name;if(j.shop&&j.shop.code)LS.ff_shop=j.shop.code;ME={user:j.user,perms:j.perms,shop:j.shop};LS.ff_me=JSON.stringify(ME);meReady=true;routeMe=1;$('#menu').hidden=false;bootBilling();shopCodeSheet(j.shop&&j.shop.code,()=>{route();if(isNative()&&!shopGated())showPaywall({locked:false});});};};
 }
 
 let routeMe=0;
@@ -606,8 +631,11 @@ async function list(){
 function draw(){
   if(!$('#list'))return;
   const q=state.q.toLowerCase();
-  const rows=cache.filter(e=>(state.type==='all'||e.type===state.type)&&(state.status==='all'||e.status===state.status)&&
+  const rows=cache.filter(e=>(state.type==='all'||sameCI(e.type,state.type)||typeKey(e.type)===String(state.type||'').toLowerCase())&&(state.status==='all'||sameCI(e.status,state.status))&&
     (!q||[e.name,e.unit,e.make,e.model,e.vin,e.location,e.type].join(' ').toLowerCase().includes(q)));
+  const eqEmpty=()=>{if(cache.length)return 'No equipment matches.';if(!can('eq_add'))return 'No equipment yet. Ask your shop admin to add equipment.';
+    const code=(!isDemo()&&ME&&ME.shop&&ME.shop.code)?ME.shop.code:'';
+    return `<div class="item" style="text-align:left"><b>Start here</b><div class="mini" style="margin-top:8px">1. Add your first machine.</div><div class="mini">2. Invite your team with the shop code${code?' <b>'+esc(code)+'</b>':''}.</div><div class="mini">3. Try the demo to see a full shop.</div><button class="btn block" id="gotodemo" type="button" style="margin-top:10px">Try the demo</button></div>`;};
   $('#list').innerHTML=rows.length?`<div class="mini">${rows.length} of ${cache.length} units</div>`+rows.map(e=>`
    <button class="card s-${sc(e.status)}" data-sel="equipment" data-id="${e.id}" onclick="location.hash='#/eq/${e.id}'">${X('equipment',e.id,e.name)}
     <div class="thumb"><img loading="lazy" src="${e.photo_src?e.photo_src:e.has_photo?photoPath('equipment',e.id,e.updated_at):typeImg(e.type)}" alt="" onerror="this.src='${typeImg(e.type)}'"></div>
@@ -615,13 +643,16 @@ function draw(){
      <div class="sub">${esc([e.unit&&('#'+e.unit),e.year,e.make,e.model].filter(Boolean).join(' · '))}</div>
      <div class="sub"><span class="badge b-${sc(e.status)}">${esc(e.status)}</span>${/example/i.test(e.name||'')?'<span class="badge b-ex">Example</span>':''}${e.low_parts?`<span class="badge b-low">${e.low_parts} low part${e.low_parts>1?'s':''}</span>`:''}</div>
      <div class="sub">${ic('wrench',15)} Last service ${fmtDate(e.last_service)}</div></div></button>`).join('')
-   :`<div class="empty">${cache.length?'No equipment matches.':'No equipment yet. Tap “Add Equipment”.'}</div>`;
+   :`<div class="empty">${eqEmpty()}</div>`;
+  if($('#gotodemo'))$('#gotodemo').onclick=()=>startDemo();
 }
 
+let openEq=null;
 async function detail(id){
   if(shopGated())return;
+  if(openEq!==id){state.tab='notes';openEq=id;}
   header('Equipment',true);tabbar('eq');app.innerHTML='<div class="empty">Loading…</div>';
-  let e;try{e=await api('/equipment/'+id);}catch(err){if(gateErr(err))return;app.innerHTML=`<div class="empty">${esc(err.message)}</div>`;return;}
+  let e;try{e=await api('/equipment/'+id);}catch(err){if(gateErr(err))return;app.innerHTML=`<div class="empty">${esc(err.message==='Not found'?'This equipment was not found.':err.message)}</div><button class="btn block" id="backeq" type="button">Back to equipment</button>`;if($('#backeq'))$('#backeq').onclick=()=>{location.hash='';};return;}
   await loadLists();
   header(e.unit?'#'+e.unit:'Equipment',true);
   const kv=(k,v)=>`<div class="kv"><b>${k}</b><span>${esc(v??'—')||'—'}</span></div>`;
@@ -629,17 +660,18 @@ async function detail(id){
    ${/example/i.test(e.name||'')?'<div class="item ex-note"><b>Sample unit.</b> It is a complete record you can edit. Admins can delete it when the real machine is added.</div>':''}
    <h2 style="margin:4px 0">${esc(e.name)}</h2>
    <div style="margin-bottom:10px"><span class="badge b-${sc(e.status)}">${esc(e.status)}</span> <span class="mini">· Last service ${fmtDate(e.last_service)}</span></div>
-   <div class="row strow" style="margin-bottom:10px">${LISTS.status.map(s=>`<button class="btn ${e.status===s?'primary':''}" data-s="${esc(s)}" style="padding:0 6px;font-size:14px">${esc(s)}</button>`).join('')}</div>
+   <div class="row strow" style="margin-bottom:10px">${LISTS.status.map(s=>`<button class="btn ${sameCI(e.status,s)?'primary':''}" data-s="${esc(s)}" style="padding:0 6px;font-size:14px">${esc(s)}</button>`).join('')}</div>
    <div class="grid">${kv('Type',e.type)}${kv('Unit / ID',e.unit)}${kv('Make',e.make)}${kv('Model',e.model)}${kv('Year',e.year)}${kv(e.meter_unit==='miles'?'Mileage':'Hours',e.meter!=null?Number(e.meter).toLocaleString()+' '+(e.meter_unit||''):null)}${kv('VIN / Serial',e.vin)}${kv('Location',e.location)}</div>
    <button class="btn block" id="edit" style="margin-top:12px">${ic('pencil',18)}Edit details</button>
    ${(isNative()||navigator.share)?'<button class="btn block" id="share" style="margin-top:8px">Share this machine</button>':''}
-   <div class="tabs">${['notes','service','parts','procedures'].map(t=>`<button class="tab ${state.tab===t?'on':''}" data-t="${t}">${t==='parts'?'Parts':t==='service'?'Service':t==='procedures'?'Procedures':'Notes'}</button>`).join('')}</div>
+   <div class="tabs">${['notes','service','parts','procedures'].map(t=>`<button class="tab ${state.tab===t?'on':''}" data-t="${t}">${t==='parts'?'Parts':t==='service'?'Service records':t==='procedures'?'Procedures':'Notes'}</button>`).join('')}</div>
+   ${LS.ff_proc_hint==='1'?'':'<p class="mini" id="prochint">Inspections and manuals are in Procedures.</p>'}
    <div id="tabbody"></div>`;
   app.querySelectorAll('[data-s]').forEach(b=>b.onclick=async()=>{try{await api('/equipment/'+id,{method:'PUT',body:{...e,status:b.dataset.s}});toast('Status: '+b.dataset.s);detail(id);}catch(x){toast(x.message);}});
   $('#edit').onclick=()=>editForm(e);
   if($('#share'))$('#share').onclick=async()=>{try{await shareText(e.name,[e.unit&&('#'+e.unit),e.status,e.location,e.make,e.model].filter(Boolean).join(' · '));}catch(x){if(x&&x.name==='AbortError')return;toast(x.message||'Could not share');}};
   $('#heroBtn').onclick=()=>photoSheet(e);
-  app.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{state.tab=b.dataset.t;app.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===b));tab(e);});
+  app.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{state.tab=b.dataset.t;if(b.dataset.t==='procedures'){LS.ff_proc_hint='1';const h=$('#prochint');if(h)h.remove();}app.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===b));tab(e);});
   tab(e);
 }
 async function tab(e){
@@ -652,37 +684,53 @@ async function tab(e){
     $('#post').onclick=async()=>{const body=$('#nb').value.trim();if(!body)return toast('Type a note first');
       try{await api(`/equipment/${e.id}/notes`,{method:'POST',body:{author:store.name,body}});toast('Note saved');tab(e);}catch(x){toast(x.message);}};
     const ns=await api(`/equipment/${e.id}/notes`).catch(()=>[]);
-    $('#nl').innerHTML=ns.length?ns.map(n=>`<div class="item xrow">${X('notes',n.id,'note by '+(n.author||''))}<div class="meta"><b>${esc(n.author)}</b><span>${fmtTime(n.created_at)}</span></div><div class="body">${esc(n.body)}</div></div>`).join(''):'<div class="empty">No notes yet.</div>';
+    $('#nl').innerHTML=ns.length?ns.map(n=>`<div class="item xrow" data-note="${n.id}">${X('notes',n.id,'note by '+(n.author||''))}<div class="meta"><b>${esc(n.author)}</b><span>${fmtTime(n.created_at)}</span></div><div class="body">${esc(n.body)}</div></div>`).join(''):`<div class="empty">${can('records_add')?'No notes yet.':'No notes yet. Ask your shop admin to add notes.'}</div>`;
+    if(can('records_add'))$('#nl').querySelectorAll('[data-note]').forEach(row=>row.onclick=ev=>{if(ev.target.closest('.xdel'))return;noteForm(e,ns.find(n=>n.id===+row.dataset.note));});
     return;}
   tb.innerHTML=`<button class="btn primary block" data-perm="records_add" id="addsvc">${ic('plus',20,2.25)}Add service record</button><div id="sl"><div class="empty">Loading…</div></div>`;
   $('#addsvc').onclick=()=>serviceForm(e);
   const ss=await api(`/equipment/${e.id}/service`).catch(()=>[]);
-  $('#sl').innerHTML=ss.length?ss.map(s=>`<div class="item xrow">${X('service',s.id,'service record '+fmtDate(s.date))}<div class="meta"><b>${fmtDate(s.date)}</b><span>${s.meter!=null?Number(s.meter).toLocaleString()+' '+(e.meter_unit||''):''}</span></div>
+  $('#sl').innerHTML=ss.length?ss.map(s=>`<div class="item xrow" data-svc="${s.id}">${X('service',s.id,'service record '+fmtDate(s.date))}<div class="meta"><b>${fmtDate(s.date)}</b><span>${s.meter!=null?Number(s.meter).toLocaleString()+' '+(e.meter_unit||''):''}</span></div>
     <div class="body"><b>${esc(s.work_done)}</b></div>${s.parts_used?`<div class="mini">Parts: ${esc(s.parts_used)}</div>`:''}
-    <div class="mini">${s.performed_by?'By '+esc(s.performed_by):''}${s.cost!=null?' · $'+Number(s.cost).toFixed(2):''}</div></div>`).join(''):'<div class="empty">No service records yet.</div>';
+    <div class="mini">${s.performed_by?'By '+esc(s.performed_by):''}${s.cost!=null?' · $'+Number(s.cost).toFixed(2):''}</div></div>`).join(''):`<div class="empty">${can('records_add')?'No service records yet.':'No service records yet. Ask your shop admin to add a service record.'}</div>`;
+  if(can('records_add'))$('#sl').querySelectorAll('[data-svc]').forEach(row=>row.onclick=ev=>{if(ev.target.closest('.xdel'))return;serviceForm(e,ss.find(s=>s.id===+row.dataset.svc));});
+}
+function noteForm(e,n){
+  modal(`<h2>Edit note</h2><div class="mini">${esc(n.author||'')} · ${fmtTime(n.created_at)}</div>
+   <label for="nb2">Note</label><textarea id="nb2">${esc(n.body)}</textarea>
+   <div class="row" style="margin-top:16px"><button class="btn" id="x" type="button">Cancel</button><button class="btn primary" id="s" type="button">Save</button></div>`);
+  $('#x').onclick=close;
+  $('#s').onclick=async()=>{const body=$('#nb2').value.trim();if(!body)return toast('Type a note first');
+    try{await api('/notes/'+n.id,{method:'PUT',body:{body}});close();toast('Note saved');tab(e);}catch(x){toast(x.message);}};
 }
 
-function modal(html){const m=$('#modal');m.innerHTML=`<div class="sheet" role="dialog" aria-modal="true">${html}</div>`;m.hidden=false;m.onclick=ev=>{if(ev.target===m)close();};return m;}
+let sheetDirty=false;
+function modal(html){const m=$('#modal');m.innerHTML=`<div class="sheet" role="dialog" aria-modal="true">${html}</div>`;m.hidden=false;sheetDirty=false;
+  const sheet=m.querySelector('.sheet');if(sheet){const mark=()=>{sheetDirty=true;};sheet.addEventListener('input',mark);sheet.addEventListener('change',mark);}
+  m.onclick=ev=>{if(ev.target===m)askClose();};return m;}
+function askClose(){const m=$('#modal');if(!m||m.hidden)return;if(sheetDirty&&!window.confirm('Discard changes?'))return;close();}
 function close(){
+  sheetDirty=false;
   $('#modal').hidden=true;$('#modal').innerHTML='';
   if(closingGate)return;
   if(!(shopGated()&&!document.body.classList.contains('login-bg')))document.body.classList.remove('billing-gate');
 }
 
-function serviceForm(e){
+function serviceForm(e,existing){
   const today=new Date().toLocaleDateString('en-CA');
-  modal(`<h2>Add Service Record</h2><div class="mini">${esc(e.name)}</div>
-   <label for="d">Date</label><input id="d" type="date" value="${today}">
-   <label for="m">${e.meter_unit==='miles'?'Mileage':'Hours'} at service</label><input id="m" type="number" inputmode="decimal" value="${e.meter??''}">
-   <label for="w">Work done</label><textarea id="w" placeholder="e.g. Oil change, replaced fuel filter"></textarea>
-   <label for="p">Parts used</label><input id="p" placeholder="e.g. 2x fuel filter, 15 qt oil">
-   <label for="c">Cost ($)</label><input id="c" type="number" inputmode="decimal" step="0.01">
-   <label for="b">Done by</label><input id="b" value="${esc(store.name)}">
-   <div class="row" style="margin-top:16px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save</button></div>`);
+  const s=existing||{};
+  modal(`<h2>${existing?'Edit Service Record':'Add Service Record'}</h2><div class="mini">${esc(e.name)}</div>
+   <label for="d">Date</label><input id="d" type="date" value="${esc(s.date||today)}">
+   <label for="m">${e.meter_unit==='miles'?'Mileage':'Hours'} at service</label><input id="m" type="number" inputmode="decimal" value="${s.meter??e.meter??''}">
+   <label for="w">Work done</label><textarea id="w" placeholder="e.g. Oil change, replaced fuel filter">${esc(s.work_done)}</textarea>
+   <label for="p">Parts used</label><input id="p" placeholder="e.g. 2x fuel filter, 15 qt oil" value="${esc(s.parts_used)}">
+   <label for="c">Cost ($)</label><input id="c" type="number" inputmode="decimal" step="0.01" value="${s.cost??''}">
+   <label for="b">Done by</label><input id="b" value="${esc(s.performed_by||store.name)}">
+   <div class="row" style="margin-top:16px"><button class="btn" id="x" type="button">Cancel</button><button class="btn primary" id="s" type="button">Save</button></div>`);
   $('#x').onclick=close;
   $('#s').onclick=async()=>{const body={date:$('#d').value,meter:$('#m').value,work_done:$('#w').value.trim(),parts_used:$('#p').value.trim(),cost:$('#c').value,performed_by:$('#b').value.trim()};
     if(!body.work_done)return toast('Describe the work done');
-    try{await api(`/equipment/${e.id}/service`,{method:'POST',body});close();toast('Service saved');state.tab='service';detail(e.id);}catch(x){toast(x.message);}};
+    try{if(existing)await api('/service/'+existing.id,{method:'PUT',body});else await api(`/equipment/${e.id}/service`,{method:'POST',body});close();toast('Service saved');state.tab='service';detail(e.id);}catch(x){toast(x.message);}};
 }
 
 function shrink(file){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>{const i=new Image();i.onload=()=>{const k=Math.min(1,1280/Math.max(i.width,i.height));const c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',0.72));};i.onerror=rej;i.src=r.result;};r.readAsDataURL(file);});}
@@ -720,7 +768,7 @@ function settings(){
   const install=isNative()?'':`<p class="mini" style="margin-top:14px">On the website: iPhone Safari → Share → Add to Home Screen. Android Chrome → menu → Install app.</p>`;
   modal(`<h2>Account</h2>
    <div class="acct-row"><div class="acct-av">${esc(ini)}</div><div><b>${esc(nm)}</b><div class="mini">${isAdmin()?'Admin':'Member'}</div></div></div>
-${(ME&&ME.shop&&ME.shop.code)?`<p class="mini" style="margin-top:8px">Shop code <b>${esc(ME.shop.code)}</b></p>`:''}
+   ${shopCodeBlock()}
    ${planCardHtml()}
    <div class="sub-h">Appearance</div>
    <div class="seg" id="thm">${[['auto','sun-moon','Auto'],['light','sun','Light'],['dark','moon','Dark']].map(([v,i,l])=>`<button data-th="${v}" class="${th===v?'on':''}">${ic(i,18)}${l}</button>`).join('')}</div>
@@ -731,8 +779,8 @@ ${(ME&&ME.shop&&ME.shop.code)?`<p class="mini" style="margin-top:8px">Shop code 
     <button id="pv">${ic('file-text',20)}<span class="grow">Privacy &amp; Data</span>${ic('chevron-right',18)}</button>
     <button id="cr">${ic('image',20)}<span class="grow">Photo credits</span>${ic('chevron-right',18)}</button>
    </div>
-   <div class="menu-list"><button id="lo" class="danger-txt">${ic('log-out',20)}<span class="grow">Sign out</span></button></div>
    ${install}
+   <div class="menu-list"><button id="lo" class="danger-txt">${ic('log-out',20)}<span class="grow">Sign out</span></button></div>
    <div class="menu-list"><button id="delacc" class="danger-txt">${ic('trash-2',20)}<span class="grow">Delete account</span></button></div>
    <button class="btn block" id="x" style="margin-top:6px">Close</button>`);
   $('#thm').onclick=ev=>{const b=ev.target.closest('[data-th]');if(!b)return;LS.ff_theme=b.dataset.th;applyTheme();$('#thm').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));};
@@ -745,7 +793,27 @@ ${(ME&&ME.shop&&ME.shop.code)?`<p class="mini" style="margin-top:8px">Shop code 
   $('#delacc').onclick=()=>deleteAccount();
   if(isDemo()){$('#lo').querySelector('.grow').textContent=window.FF_STANDALONE?'Reset demo':'Exit demo';$('#lo').onclick=()=>window.FF_STANDALONE?resetDemo():exitDemo();}else
   $('#lo').onclick=async()=>{try{await api('/logout',{method:'POST'});}catch(e){}signOutLocal();};
+  wireShopCode();
   $('#x').onclick=close;
+}
+function shopCodeBlock(){
+  const code=ME&&ME.shop&&ME.shop.code;if(!code)return '';
+  if(!isAdmin())return `<p class="mini" style="margin-top:8px">Shop code <b>${esc(code)}</b></p>`;
+  return `<div class="item"><div class="mini">Shop code</div><p style="font-size:22px;letter-spacing:.06em;margin:6px 0"><b>${esc(code)}</b></p><div class="row"><button class="btn" type="button" id="copycode">Copy</button><button class="btn" type="button" id="sharecode">Share</button></div></div>`;
+}
+async function copyText(text){try{if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(text);toast('Copied');return;}}catch(e){}toast(text);}
+function wireShopCode(){
+  const code=ME&&ME.shop&&ME.shop.code;if(!code)return;
+  if($('#copycode'))$('#copycode').onclick=()=>copyText(code);
+  if($('#sharecode'))$('#sharecode').onclick=()=>shareText('Fleet Files shop code','Shop code: '+code).catch(x=>{if(x&&x.name==='AbortError')return;toast((x&&x.message)||'Could not share');});
+}
+function shopCodeSheet(code,done){
+  modal(`<h2>Your shop code</h2><p class="mini">Anyone joining this shop needs this code, plus their name and PIN.</p>
+   <p style="font-size:28px;letter-spacing:.08em;text-align:center"><b>${esc(code||'')}</b></p>
+   <div class="row"><button class="btn" id="copycode" type="button">Copy</button><button class="btn" id="sharecode" type="button">Share</button></div>
+   <button class="btn primary block" id="x" type="button" style="margin-top:12px">Done</button>`);
+  wireShopCode();
+  $('#x').onclick=()=>{close();if(done)done();};
 }
 function deleteAccount(){
   if(isDemo()){
@@ -755,7 +823,9 @@ function deleteAccount(){
     return;
   }
   const owner=ME&&ME.user&&ME.user.is_owner;
-  modal(`<h2>Delete your account?</h2><p>Your sign-in is removed. Your name is taken off notes and records you wrote. Equipment, parts, and shop history stay. This can’t be undone.${owner?' The owner PIN still works. The next sign-in with it starts a new owner profile.':''}</p>
+  const shop1=!!(ME&&ME.shop&&Number(ME.shop.id)===1);
+  const extra=owner&&shop1?' The owner PIN still works. The next sign-in with it starts a new owner profile.':owner?' If you are the only admin, make someone else an admin first, or delete the shop in Account → Privacy & Data. Deleting your account does not cancel an Apple subscription. Cancel that in Settings > Apple ID > Subscriptions.':'';
+  modal(`<h2>Delete your account?</h2><p>Your sign-in is removed. Your name is taken off notes and records you wrote. Equipment, parts, and shop history stay. This can’t be undone.${extra}</p>
    <label for="dp">Enter your PIN</label><input id="dp" type="password" inputmode="numeric" autocomplete="off">
    <div class="err" id="er"></div><div class="row" style="margin-top:12px"><button class="btn" id="x">Cancel</button><button class="btn danger" id="y">Delete Account</button></div>`);
   $('#x').onclick=close;
@@ -768,15 +838,18 @@ async function supportSheet(){
   else{try{const r=await fetch(apiOrigin()+'/api/config',{credentials:'include'});const j=await r.json();email=j.support_email;}catch(e){}if(store.token&&isAdmin()){try{requests=(await api('/support')).requests||[];}catch(e){}}}
   if(!email)email=DEV_EMAIL;
   const mail='<p class="mini">Developer: <a id="mail" href="mailto:'+esc(email)+'">'+esc(email)+'</a></p><a class="btn primary block" id="mailbtn" href="mailto:'+esc(email)+'">Email '+esc(email)+'</a>';
+  const signedIn=!isDemo()&&!!store.token;
+  const where=isDemo()?'In the demo, messages stay on this device.':signedIn?'This message goes to your shop’s admins.':'This message goes to the Fleet Files developer. Add a shop code to send it to that shop’s admins instead.';
+  const shopField=(!isDemo()&&!store.token)?'<label for="sshop">Shop code (optional)</label><input id="sshop" maxlength="40" autocapitalize="off" autocomplete="off">':'';
   const inbox=isAdmin()&&requests.length?'<div class="sec-h" style="margin-top:18px">Messages</div>'+requests.map(r=>'<div class="item"><div class="meta"><b>'+esc(r.name||'Someone')+'</b><span>'+fmtTime(r.created_at)+'</span></div><div class="mini">'+esc(r.contact||'')+'</div><div class="body">'+esc(r.message)+'</div><button class="linkbtn" data-sid="'+r.id+'">Remove</button></div>').join(''):'';
-  modal('<h2>Support</h2><p class="mini">Questions about a sign-in, a machine, or the app. '+(email?'Email the developer, or send a message an admin reads in this screen.':'An admin reads messages sent here. A forgotten PIN is reset by an admin.')+'</p>'+mail+'<label for="sn">Your name</label><input id="sn" maxlength="80" value="'+esc(store.name||'')+'"><label for="sc">Email or phone</label><input id="sc" maxlength="120"><label for="sm">Message</label><textarea id="sm" maxlength="2000"></textarea><div class="err" id="er"></div><button class="btn primary block" id="send" style="margin-top:12px">Send</button>'+inbox+'<button class="btn block" id="x" style="margin-top:10px">Close</button>');
+  modal('<h2>Support</h2><p class="mini">Questions about a sign-in, a machine, or the app. '+where+'</p>'+mail+'<label for="sn">Your name</label><input id="sn" maxlength="80" value="'+esc(store.name||'')+'"><label for="sc">Email or phone</label><input id="sc" maxlength="120">'+shopField+'<label for="sm">Message</label><textarea id="sm" maxlength="2000"></textarea><div class="err" id="er"></div><button class="btn primary block" id="send" style="margin-top:12px">Send</button>'+inbox+'<button class="btn block" id="x" style="margin-top:10px">Close</button>');
   $('#x').onclick=close;
   const mailGo=ev=>{if(!isNative())return;ev.preventDefault();location.href='mailto:'+email;};
   if($('#mail'))$('#mail').onclick=mailGo;if($('#mailbtn'))$('#mailbtn').onclick=mailGo;
-  $('#send').onclick=async()=>{const message=$('#sm').value.trim(),name=$('#sn').value.trim(),contact=$('#sc').value.trim();
+  $('#send').onclick=async()=>{const message=$('#sm').value.trim(),name=$('#sn').value.trim(),contact=$('#sc').value.trim(),shop=$('#sshop')?$('#sshop').value:'';
     if(message.length<2)return $('#er').textContent='Enter a message';
     try{if(isDemo())await api('/support',{method:'POST',body:{name,contact,message}});
-      else{const r=await fetch(apiOrigin()+'/api/support',{method:'POST',headers:{'Content-Type':'application/json','x-session':store.token||''},credentials:'include',body:JSON.stringify({name,contact,message})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Could not send');}
+      else{const r=await fetch(apiOrigin()+'/api/support',{method:'POST',headers:{'Content-Type':'application/json','x-session':store.token||''},credentials:'include',body:JSON.stringify({name,contact,message,shop})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Could not send');}
       toast('Sent');supportSheet();}catch(x){$('#er').textContent=x.message;}};
   $('#modal').querySelectorAll('[data-sid]').forEach(b=>b.onclick=async()=>{try{await api('/support/'+b.dataset.sid,{method:'DELETE'});supportSheet();}catch(x){toast(x.message);}});
 }
@@ -822,7 +895,7 @@ async function partsTab(e){
         <div class="sub">${esc([p.part_number&&('#'+p.part_number),p.manufacturer].filter(Boolean).join(' · '))}</div>
         <div class="sub">${p.bin?esc(p.bin):''} ${p.price!=null?' · '+money(p.price):''}</div></div>
        <div class="qty"><b>${p.qty??'–'}</b><span>on hand</span>${isLow(p)?'<em>LOW</em>':''}</div></button>`).join('')
-     :`<div class="empty">${parts.length?'No parts match.':'No parts yet. Tap “Add Part”.'}</div>`);
+     :`<div class="empty">${parts.length?'No parts match.':(can('parts_add')?'No parts yet. Tap “Add part”.':'No parts yet. Ask your shop admin to add parts.')}</div>`);
     $('#pl').querySelectorAll('.pcard').forEach(b=>b.onclick=()=>partView(e,+b.dataset.id));};
   $('#pq').oninput=ev=>{state.pq=ev.target.value;drawP();};
   drawP();
@@ -880,7 +953,7 @@ function adminConfirm(title,text,btn,fn){
 }
 async function procTab(e){
   const tb=$('#tabbody');
-  tb.innerHTML=`<div class="sec-h">Inspection checklists</div>
+  tb.innerHTML=`<div class="sec-h">Inspections</div>
    <div id="cl"><div class="empty">Loading…</div></div>
    <button class="btn primary block" data-perm="records_add" id="addc">${ic('plus',20,2.25)}New checklist</button>
    <div class="sec-h" style="margin-top:26px">Manuals &amp; documents</div>
@@ -893,11 +966,11 @@ async function procTab(e){
   const [cs,ds]=await Promise.all([api(`/equipment/${e.id}/checklists`).catch(()=>[]),api(`/equipment/${e.id}/docs`).catch(()=>[])]);
   $('#cl').innerHTML=cs.length?cs.map(c=>`<button class="pcard ck" data-id="${c.id}">${X('checklists',c.id,c.name)}<div class="thumb">${ic('clipboard-check',28,1.75)}</div><div class="main"><div class="name">${esc(c.name)}</div>
     <div class="sub">${c.items.length} item${c.items.length===1?'':'s'} · ${c.last_done?'Last done '+fmtDate(c.last_done):'Not done yet'}</div></div><div class="chev">${ic('chevron-right',20)}</div></button>`).join('')
-    :'<div class="empty">No checklists yet. Tap “New Checklist”.</div>';
+    :`<div class="empty">${can('records_add')?'No checklists yet. Tap “New checklist”.':'No inspections yet. Ask your shop admin to add a checklist.'}</div>`;
   $('#cl').querySelectorAll('.ck').forEach(b=>b.onclick=()=>checklistView(e,cs.find(c=>c.id===+b.dataset.id)));
   $('#dl').innerHTML=ds.length?ds.map(d=>`<button class="pcard dc" data-id="${d.id}">${X('docs',d.id,d.title)}<div class="thumb">${docIcon(d)}</div><div class="main"><div class="name">${esc(d.title)}</div>
     <div class="sub">${esc(d.filename||'')} · ${fmtSize(d.size||0)}</div><div class="sub">Added ${fmtDate(d.created_at)}${d.uploaded_by?' by '+esc(d.uploaded_by):''}</div></div><div class="chev">${ic('chevron-right',20)}</div></button>`).join('')
-    :'<div class="empty">No manuals yet.</div>';
+    :`<div class="empty">${can('records_add')?'No manuals yet. Tap “Upload Manual / Document”.':'No manuals yet. Ask your shop admin to add manuals.'}</div>`;
   $('#dl').querySelectorAll('.dc').forEach(b=>b.onclick=()=>docSheet(e,ds.find(d=>d.id===+b.dataset.id)));
 }
 function backToProc(e){close();state.tab='procedures';tab(e);}
@@ -950,7 +1023,7 @@ function runInspection(e,c){
    <label for="ino">Overall notes (optional)</label><textarea id="ino"></textarea>
    <div class="row" style="margin-top:16px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save Inspection</button></div>`);
   const prog=()=>{const n=res.filter(r=>r.result).length,f=res.filter(r=>r.result==='fail').length;$('#ipg').innerHTML=`<b>${n} of ${res.length}</b> checked${f?` · <span style="color:var(--red)">${f} fail</span>`:''}`;};prog();
-  $('#modal').querySelectorAll('.pfb').forEach(b=>b.onclick=()=>{const i=+b.dataset.i;res[i].result=b.dataset.r;
+  $('#modal').querySelectorAll('.pfb').forEach(b=>b.onclick=()=>{sheetDirty=true;const i=+b.dataset.i;res[i].result=b.dataset.r;
     const box=$('#ic'+i);box.className='icheck '+b.dataset.r;box.querySelectorAll('.pfb').forEach(x=>x.classList.toggle('on',x===b));prog();});
   $('#modal').querySelectorAll('.inote').forEach(n=>n.oninput=()=>res[+n.dataset.i].note=n.value);
   $('#x').onclick=()=>checklistView(e,c);
@@ -986,7 +1059,7 @@ function docSheet(e,d){
    <button class="btn block" id="x" style="margin-top:10px">Close</button>
    <button class="btn danger block" data-perm="records_delete" id="del" style="margin-top:22px">Delete</button>`);
   $('#x').onclick=close;
-  $('#op').onclick=async()=>{if(d.data){openExternal(d.data);return;}try{const r=await fetch(docUrl(d),{headers:{'x-session':store.token||''},credentials:'include'});if(!r.ok)throw new Error('Could not open the file');const u=URL.createObjectURL(await r.blob());window.open(u,'_blank','noopener');}catch(x){toast(x.message||'Could not open the file');}};
+  $('#op').onclick=async()=>{if(d.data){openDemoDoc(e,d);return;}try{if(isNative()){const j=await api('/docs/'+d.id+'/link');await openExternal(j.url);return;}const r=await fetch(docUrl(d),{headers:{'x-session':store.token||''},credentials:'include'});if(!r.ok)throw new Error('Could not open the file');const u=URL.createObjectURL(await r.blob());window.open(u,'_blank','noopener');}catch(x){toast(x.message||'Could not open the file');}};
   $('#rn').onclick=()=>{modal(`<h2>Rename</h2><label for="dt">Title</label><input id="dt" value="${esc(d.title)}"><div class="row" style="margin-top:16px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save</button></div>`);
     $('#x').onclick=()=>docSheet(e,d);
     $('#s').onclick=async()=>{const title=$('#dt').value.trim();if(!title)return toast('Enter a title');try{await api('/docs/'+d.id,{method:'PUT',body:{title}});toast('Renamed');backToProc(e);}catch(x){toast(x.message);}};};
@@ -1028,7 +1101,7 @@ function drawLoose(){
   if(state.lstock!=='all'&&!LISTS.stock.includes(state.lstock))state.lstock='all';
   const stk=LISTS.stock.slice();loose.forEach(p=>{if(p.stock&&!stk.includes(p.stock))stk.push(p.stock);});
   $('#ls').innerHTML=['all',...stk].map(v=>`<button class="chip ${state.lstock===v?'on':''}" aria-pressed="${state.lstock===v?'true':'false'}" data-v="${esc(v)}">${v==='all'?'All stock':esc(v)}</button>`).join('')+editChip('stock');
-  const rows=loose.filter(p=>(state.lcat==='all'||p.category===state.lcat)&&(state.lstock==='all'||effStock(p)===state.lstock)&&(!q||partHit(p,q)));
+  const rows=loose.filter(p=>(state.lcat==='all'||sameCI(p.category,state.lcat))&&(state.lstock==='all'||sameCI(effStock(p),state.lstock))&&(!q||partHit(p,q)));
   const thumb=p=>p.photo_src?`<img src="${p.photo_src}" alt="">`:p.has_photo?`<img loading="lazy" src="${photoPath('loose',p.id,p.updated_at)}" alt="">`:ic('package',28,1.75);
   let h=(q?`<div class="sec-h">Shop parts (${rows.length})</div>`:`<div class="mini">${rows.length} of ${loose.length} shop parts${loose.filter(isLow).length?` · <b style="color:var(--orange)">${loose.filter(isLow).length} low</b>`:''}</div>`)+
    (rows.length?rows.map(p=>`<button class="pcard lp ${isLow(p)?'low':''}" data-sel="loose" data-id="${p.id}">${X('loose',p.id,p.name)}<div class="thumb">${thumb(p)}</div>
@@ -1036,7 +1109,7 @@ function drawLoose(){
      <div class="sub">${esc([p.part_number&&('#'+p.part_number),p.manufacturer].filter(Boolean).join(' · '))}</div>
      <div class="sub">${p.category?`<span class="badge b-cat">${esc(p.category)}</span>`:''}${p.stock?`<span class="badge b-stk">${esc(p.stock)}</span>`:''}${/example/i.test(p.name||'')?'<span class="badge b-ex">Example</span>':''}${p.bin?' · '+esc(p.bin):''}</div></div>
     <div class="qty"><b>${p.qty??'–'}</b><span>on hand</span>${isLow(p)?'<em>LOW</em>':''}</div></button>`).join('')
-   :`<div class="empty">${loose.length?'No shop parts match.':'No shop parts yet. Tap “Add Part”.'}</div>`);
+   :`<div class="empty">${loose.length?'No shop parts match.':(can('parts_add')?'No shop parts yet. Tap “Add part”.':'No shop parts yet. Ask your shop admin to add parts.')}</div>`);
   if(q){const mp=machParts.filter(p=>partHit(p,q)).slice(0,50);
     h+=`<div class="sec-h" style="margin-top:18px">On equipment (${mp.length})</div>`+(mp.length?mp.map(p=>`
      <button class="pcard sp ${isLow(p)?'low':''}" data-sel="parts" data-id="${p.id}" data-eq="${p.equipment_id}">${X('parts',p.id,p.name)}<div class="main"><div class="name">${esc(p.name)}</div>
@@ -1170,7 +1243,7 @@ function drawTodos(){if(!$('#tsc'))return;
      <div class="main"><div class="name">${esc(t.title)}</div>
       <div class="sub"><span class="badge ${prCls(t.priority)}">${esc(t.priority||'')}</span><span class="badge b-td">${esc(t.status||'')}</span>${t.due_date?`<span class="due ${!isDone(t)&&t.due_date<today()?'late':''}">${!isDone(t)&&t.due_date<today()?'Overdue':'Due'} ${fmtDate(t.due_date)}</span>`:''}</div>
       ${t.equipment_id&&t.equipment_name?`<button class="eqlink" data-eq="${t.equipment_id}">${ic('truck',15)} ${esc(t.equipment_name)}${t.equipment_unit?' · #'+esc(t.equipment_unit):''}</button>`:''}</div>
-     <div class="chev">${ic('chevron-right',20)}</div></div>`).join(''):`<div class="empty">${todos.length?'No to-dos match.':'Nothing to do yet. Tap “Add to-do”.'}</div>`);
+     <div class="chev">${ic('chevron-right',20)}</div></div>`).join(''):`<div class="empty">${todos.length?'No to-dos match.':(can('todo_add')?'Nothing to do yet. Tap “Add to-do”.':'Nothing to do yet. Ask your shop admin to add to-dos.')}</div>`);
   $('#list').onclick=e=>{const d=e.target.closest('[data-done]');if(d)return toggleDone(todos.find(t=>t.id===+d.dataset.done));
     const q=e.target.closest('[data-eq]');if(q){location.hash='#/eq/'+q.dataset.eq;return;}
     const c=e.target.closest('.tcard');if(c)todoDetail(todos.find(t=>t.id===+c.dataset.id));};
@@ -1216,37 +1289,38 @@ async function refreshPriCount(){try{setPriCount((await api('/priority')).filter
 async function priorityPage(){
   if(shopGated())return;
   header('Priority',false);state.tview='pri';
-  state.pq=state.pq||'';state.pstat=state.pstat||'all';state.pcat=state.pcat||'all';
-  app.innerHTML=SEG('pri')+`<div class="searchrow"><input class="search" id="pq" type="search" aria-label="Search priority items" placeholder="Search priority items" value="${esc(state.pq)}">${SELBTN('pri')}</div>
-   ${isNative()?'<button class="btn block" id="remind" type="button">Remind me at 7:00 about open items</button>':''}
+  state.piq=state.piq||'';state.pstat=state.pstat||'all';state.pcat=state.pcat||'all';
+  const remindOn=LS.ff_pri_remind==='1';
+  app.innerHTML=SEG('pri')+`<div class="searchrow"><input class="search" id="piq" type="search" aria-label="Search priority items" placeholder="Search priority items" value="${esc(state.piq)}">${SELBTN('pri')}</div>
+   ${isNative()?`<button class="btn block" id="remind" type="button" aria-pressed="${remindOn?'true':'false'}">${remindOn?'Daily 7:00 reminder is on':'Remind me daily at 7:00'}</button>`:''}
    <div class="chips" id="psc"></div><div class="chips" id="pcc"></div><div id="list"><div class="empty">Loading…</div></div>
    <button class="btn primary fab pri-fab" data-perm="pri_add" id="add">${ic('plus',20,2.25)}Add priority item</button>`;
   $('#add').onclick=()=>priForm();
-  let qt;$('#pq').oninput=e=>{state.pq=e.target.value;clearTimeout(qt);qt=setTimeout(drawPri,150);};
+  let qt;$('#piq').oninput=e=>{state.piq=e.target.value;clearTimeout(qt);qt=setTimeout(drawPri,150);};
   const chipRow=(id,kind,key)=>{$(id).onclick=e=>{if(e.target.closest('[data-edit]'))return listEditor(kind,priorityPage);const b=e.target.closest('.chip');if(!b)return;state[key]=b.dataset.v;drawPri();};};
   chipRow('#psc','pri_status','pstat');chipRow('#pcc','pri_category','pcat');
   await loadLists();
   try{pitems=await api('/priority');}catch(e){if(gateErr(e))return;const el=$('#list');if(el)el.innerHTML=`<div class="empty">${esc(e.message)}</div>`;return;}
-  if($('#remind'))$('#remind').onclick=async()=>{try{const ok=await syncPriorityReminder(pitems,true);toast(ok?'Reminder set for 7:00':'Notifications were not allowed');}catch(x){toast(x.message||'Could not set a reminder');}};
+  if($('#remind'))$('#remind').onclick=async()=>{try{if(LS.ff_pri_remind==='1'){LS.removeItem('ff_pri_remind');await syncPriorityReminder(pitems,false);toast('Daily reminder off');}else{LS.ff_pri_remind='1';const ok=await syncPriorityReminder(pitems,true);if(!ok){LS.removeItem('ff_pri_remind');toast('Notifications were not allowed');}else toast('Daily reminder on at 7:00');}priorityPage();}catch(x){toast(x.message||'Could not set a reminder');}};
   drawPri();
 }
 function drawPri(){if(!$('#psc'))return;
   if(state.pstat!=='all'&&!LISTS.pri_status.includes(state.pstat))state.pstat='all';if(state.pcat!=='all'&&!LISTS.pri_category.includes(state.pcat))state.pcat='all';
   const row=(el,arr,key,allLbl,kind)=>{$(el).innerHTML=['all',...arr].map(v=>`<button class="chip ${state[key]===v?'on':''}" aria-pressed="${state[key]===v?'true':'false'}" data-v="${esc(v)}">${v==='all'?allLbl:esc(v)}</button>`).join('')+editChip(kind);};
   row('#psc',LISTS.pri_status,'pstat','All status','pri_status');row('#pcc',LISTS.pri_category,'pcat','All category','pri_category');
-  const q=state.pq.trim().toLowerCase();
+  const q=state.piq.trim().toLowerCase();
   const rows=pitems.filter(t=>(state.pstat==='all'||t.status===state.pstat)&&(state.pcat==='all'||t.category===state.pcat)&&
     (!q||[t.title,t.notes,t.category,t.equipment_name,t.equipment_unit,t.author].some(x=>x&&String(x).toLowerCase().includes(q))))
    .sort((a,b)=>piDone(a)-piDone(b)||(a.due_date||'9999').localeCompare(b.due_date||'9999')||b.created_at.localeCompare(a.created_at));
   const open=pitems.filter(t=>!piDone(t)).length,od=pitems.filter(t=>!piDone(t)&&t.due_date&&t.due_date<today()).length;setPriCount(open);
-  if(isNative())syncPriorityReminder(pitems,false).catch(()=>{});
+  if(isNative()&&LS.ff_pri_remind==='1')syncPriorityReminder(pitems,false).catch(()=>{});
   $('#list').innerHTML=`<div class="mini">${rows.length} of ${pitems.length} priority items · ${open} open${od?` · <b style="color:var(--red)">${od} overdue</b>`:''}</div>`+
    (rows.length?rows.map(t=>`<div class="tcard pcard ${piDone(t)?'done':''}" data-sel="priority" data-id="${t.id}">${X('priority',t.id,t.title)}
      <button class="tcheck" data-done="${t.id}" aria-label="${piDone(t)?'Mark not done':'Mark done'}">${piDone(t)?ic('check',16,3):''}</button>
      <div class="main"><div class="name">${esc(t.title)}</div>
       <div class="sub">${t.category?`<span class="badge b-pri">${esc(t.category)}</span>`:''}<span class="badge b-td">${esc(t.status||'')}</span>${t.due_date?`<span class="due ${!piDone(t)&&t.due_date<today()?'late':''}">${!piDone(t)&&t.due_date<today()?'Overdue':'Due'} ${fmtDate(t.due_date)}</span>`:''}</div>
       ${t.equipment_id&&t.equipment_name?`<button class="eqlink" data-eq="${t.equipment_id}">${ic('truck',15)} ${esc(t.equipment_name)}${t.equipment_unit?' · #'+esc(t.equipment_unit):''}</button>`:''}</div>
-     <div class="chev">${ic('chevron-right',20)}</div></div>`).join(''):`<div class="empty">${pitems.length?'No priority items match.':'No priority items. Tap “Add priority item” for safety issues or breakdowns.'}</div>`);
+     <div class="chev">${ic('chevron-right',20)}</div></div>`).join(''):`<div class="empty">${pitems.length?'No priority items match.':(can('pri_add')?'No priority items. Tap “Add priority item” for safety issues or breakdowns.':'No priority items. Ask your shop admin to add priority items.')}</div>`);
   $('#list').onclick=e=>{const d=e.target.closest('[data-done]');if(d)return priDone(pitems.find(t=>t.id===+d.dataset.done));
     const q=e.target.closest('[data-eq]');if(q){location.hash='#/eq/'+q.dataset.eq;return;}
     const c=e.target.closest('.tcard');if(c)priDetail(pitems.find(t=>t.id===+c.dataset.id));};
@@ -1319,6 +1393,7 @@ document.addEventListener('click',e=>{
   if(SEL.on){const c=e.target.closest('#app [data-sel]');if(c){e.preventDefault();e.stopPropagation();const key=c.dataset.sel+':'+c.dataset.id;SEL.set.has(key)?SEL.set.delete(key):SEL.set.add(key);selDraw();}}
 },true);
 document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.classList&&e.target.classList.contains('xdel')){e.preventDefault();e.target.click();}},true);
+document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const m=$('#modal');if(!m||m.hidden)return;e.preventDefault();askClose();});
 // ---------- People & permissions (v11) ----------
 let ME=null;try{ME=JSON.parse(LS.ff_me||'null');}catch(e){}
 const DEMO_ME={user:{id:1,name:'Demo User',role:'admin',is_owner:true},perms:{eq_add:1,eq_delete:1,parts_add:1,parts_delete:1,todo_add:1,todo_delete:1,pri_add:1,pri_delete:1,records_add:1,records_delete:1,lists_edit:1}};
@@ -1332,6 +1407,7 @@ async function peopleSheet(){
   let d;try{d=await api('/people');}catch(x){return toast(x.message);}
   const L=d.labels,mp=d.member_perms;
   modal(`<h2>People & permissions</h2>
+   ${shopCodeBlock()}
    <div class="mini">Everyone signs in with their <b>name + PIN</b>. Admins can do everything. Members can do what’s switched on below.</div>
    <div class="sec-h">People (${d.people.length})</div>
    ${d.people.map(u=>`<div class="person" data-id="${u.id}"><div class="pmain"><b>${esc(u.name)}</b>${u.is_owner?'<span class="badge b-owner">Owner</span>':''}
@@ -1343,6 +1419,7 @@ async function peopleSheet(){
    <div class="mini">Members can always view and edit everything. These switches control adding and deleting.</div>
    ${Object.keys(L).map(k=>`<label class="toggle"><span>${esc(L[k])}</span><input type="checkbox" data-k="${k}" ${mp[k]?'checked':''}><i></i></label>`).join('')}
    <button class="btn block" id="x" style="margin-top:16px">Done</button>`);
+  wireShopCode();
   $('#x').onclick=close;$('#addper').onclick=()=>personForm();
   const M=$('#modal');
   M.querySelectorAll('.toggle input').forEach(c=>c.onchange=async()=>{try{await api('/permissions',{method:'PUT',body:{[c.dataset.k]:c.checked}});toast('Saved');}catch(x){c.checked=!c.checked;toast(x.message);}});
@@ -1356,9 +1433,12 @@ function personForm(u){
    ${u?'':'<label for="pn">Name (how they sign in)</label><input id="pn" autocomplete="off" placeholder="e.g. Mike Jones">'}
    <label for="pp">${u?'New':''} PIN (4–8 numbers)</label><input id="pp" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" placeholder="e.g. 4821">
    ${u?'<div class="mini">They’ll be signed out and need the new PIN.</div>':`<label for="pr">Role</label><select id="pr"><option value="member">Member (default)</option><option value="admin">Admin – full access</option></select>`}
-   <div class="mini" style="margin-top:8px">Tell them their name and PIN. They sign in once and the phone remembers them.</div>
+   <div class="mini" style="margin-top:8px">Send them the shop code${(ME&&ME.shop&&ME.shop.code)?' <b>'+esc(ME.shop.code)+'</b>':''}, their name and PIN. They sign in once and this device remembers them.</div>
+   <button class="btn block" id="sharejoin" type="button" style="margin-top:8px">Share shop code, name and PIN</button>
    <div class="err" id="er"></div><div class="row" style="margin-top:14px"><button class="btn" id="x">Cancel</button><button class="btn primary" id="s">Save</button></div>`);
   $('#x').onclick=peopleSheet;
+  $('#sharejoin').onclick=async()=>{const code=(ME&&ME.shop&&ME.shop.code)||'';const name=u?u.name:($('#pn')&&$('#pn').value.trim());const pin=$('#pp').value.trim();
+    try{await shareText('Fleet Files sign-in','Shop code: '+code+'\nName: '+(name||'')+'\nPIN: '+pin);}catch(x){if(x&&x.name==='AbortError')return;toast((x&&x.message)||'Could not share');}};
   $('#s').onclick=async()=>{const pin=$('#pp').value.trim();if(!/^\d{4,8}$/.test(pin))return $('#er').textContent='PIN must be 4–8 numbers.';
     try{if(u)await api('/people/'+u.id,{method:'PUT',body:{pin}});else{const name=$('#pn').value.trim();if(!name)return $('#er').textContent='Enter a name.';await api('/people',{method:'POST',body:{name,pin,role:$('#pr').value}});}
       toast(u?'PIN reset':'Person added');peopleSheet();}catch(x){$('#er').textContent=x.message;}};
@@ -1373,9 +1453,22 @@ function privacySheet(){
    <p class="mini" style="margin-top:12px">No ads, no tracking, no analytics. We don’t collect your location, contacts, email or phone number, and we don’t sell your information. Data is sent over an encrypted connection.${demo?' In demo mode everything stays on this phone.':' Delete My Account removes your sign-in. Your name is taken off notes and records you wrote. Equipment, parts, and shop history stay.'}</p>
    <a class="btn block" href="${PRIVACY_URL}" target="_blank" rel="noopener" style="margin-top:10px;text-align:center;text-decoration:none;color:var(--text)">Read the Privacy Policy</a>
    ${demo?'':'<button class="btn block" id="delme" style="margin-top:10px;color:var(--red)">Delete My Account</button>'}
+   ${(!demo&&ME&&ME.user&&ME.user.is_owner&&ME.shop&&Number(ME.shop.id)!==1)?'<button class="btn danger block" id="delshop" type="button" style="margin-top:10px">Delete shop and all data</button>':''}
    <button class="btn block" id="x" style="margin-top:10px">Close</button>`);
   $('#x').onclick=close;
   if($('#delme'))$('#delme').onclick=deleteAccount;
+  if($('#delshop'))$('#delshop').onclick=deleteShopSheet;
+}
+function deleteShopSheet(){
+  modal(`<h2>Delete shop and all data?</h2>
+   <p>This permanently deletes this shop, its people, and every equipment, parts, to-do, priority, inspection and document record. This can’t be undone.</p>
+   <p>Deleting the shop doesn’t cancel the Apple subscription. Cancel that in Settings &gt; Apple ID &gt; Subscriptions.</p>
+   <label for="sp">Enter your PIN</label><input id="sp" type="password" inputmode="numeric" autocomplete="off">
+   <div class="err" id="er"></div>
+   <div class="row" style="margin-top:12px"><button class="btn" id="x" type="button">Cancel</button><button class="btn danger" id="y" type="button">Delete shop</button></div>`);
+  $('#x').onclick=privacySheet;
+  $('#y').onclick=async()=>{const pin=$('#sp').value.trim();if(!pin)return $('#er').textContent='Enter your PIN.';
+    try{await api('/shop',{method:'DELETE',body:{pin}});toast('Shop deleted');signOutLocal();}catch(x){$('#er').textContent=x.message;}};
 }
 async function credits(){const c=window.FF_CREDITS||await fetch('/photos/credits.json').then(r=>r.json()).catch(()=>({}));
   modal(`<h2>Photo credits</h2><p class="mini">Photos from Wikimedia Commons, used under their licenses. Resized or cropped, and manufacturer marks removed where they showed.</p>${Object.entries(c).map(([k,v])=>`<div class="item"><b style="text-transform:capitalize">${esc(k.replace('-',' '))}</b><div class="mini">${esc(v.author)} · ${esc(v.license)}</div><a href="${esc(v.page)}" target="_blank" rel="noopener" style="word-break:break-all;font-size:14px">${esc(v.page)}</a></div>`).join('')}<button class="btn block" id="x">Close</button>`);$('#x').onclick=close;}

@@ -179,7 +179,7 @@ input.search{padding-left:44px;border-color:var(--border-subtle);box-shadow:var(
 .kv{border:0;border-radius:0;box-shadow:none;border-bottom:1px solid var(--border-subtle);padding:12px 14px}
 .kv:nth-child(odd){border-right:1px solid var(--border-subtle)}
 .kv b{font-size:11px;letter-spacing:.06em;color:var(--text-3);font-weight:600}.kv span{font-size:16px;font-weight:500}
-.tabs{gap:22px;margin:20px 0 12px;background:var(--bg);border-bottom:1px solid var(--border-subtle);padding:0;top:calc(64px + var(--st))}
+.tabs{gap:22px;margin:20px 0 12px;background:var(--bg);border-bottom:1px solid var(--border-subtle);padding:0;top:calc(64px + var(--st));overflow-x:auto}
 .tab{flex:0 0 auto;min-height:46px;padding:0 2px!important;border-radius:0;background:transparent;color:var(--text-2);font:600 15px var(--font-ui)!important;text-transform:none;
   border-bottom:2px solid transparent;margin-bottom:-1px;transition:color var(--dur-state) var(--ease-std),border-color var(--dur-state) var(--ease-std)}
 .tab.on{background:transparent;color:var(--text-1);border-bottom-color:var(--accent)}
