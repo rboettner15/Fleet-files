@@ -352,10 +352,13 @@ async function refreshPlanPrice(){
     if(p&&p.displayPrice)planAmount=p.displayPrice;
     planIntroEligible=!!(p&&p.eligibleForIntroOffer===true);
   }catch(e){planIntroEligible=false;}
-  const sub=$('#planSub'),pay=$('#sub');
+  const sub=$('#planSub'),pay=$('#sub'),gate=$('#gateSub');
   const label=ffPrimaryLabel(planAmount, planIntroEligible);
   if(sub)sub.textContent=label;
   if(pay)pay.textContent=label;
+  if(gate)gate.textContent=label;
+  const payStatus=$('#paystatus');if(payStatus)payStatus.textContent='Status: '+ffStatusLine(currentPlanShop());
+  const planStatus=$('#planstatus');if(planStatus)planStatus.textContent=ffStatusLine(currentPlanShop());
   const title=$('#paytitle');if(title)title.textContent=planTitle;
   const offer=ffTrialOffer(planAmount, planIntroEligible);
   let trial=$('#paytrial');
@@ -363,10 +366,25 @@ async function refreshPlanPrice(){
   else if(trial)trial.remove();
   const disc=$('#paydisc');if(disc)disc.textContent=ffDisclosure(planAmount, planIntroEligible);
 }
+function billingMissing(){if(isNative())toast('Update iOS to subscribe');}
+async function refreshBillingMe(){
+  if(isDemo()||!store.token)return;
+  try{const me=await api('/me');if(me&&me.shop){ME=me;if(me.user&&me.user.name)store.name=me.user.name;try{LS.ff_me=JSON.stringify(ME);}catch(e){}}}catch(e){}
+}
 async function manageSubs(){
   const P=nativePlugin('FleetBilling');
-  if(!P)return;
+  if(!P)return billingMissing();
   try{await P.manage();}catch(e){toast((e&&e.message)||'Could not open subscriptions');}
+}
+async function restorePurchases(){
+  const P=nativePlugin('FleetBilling');
+  if(!P)return billingMissing();
+  try{const res=await P.restore();const list=(res&&res.transactions)||[];
+    for(const tx of list)await submitAndFinish(tx);
+    toast(list.length?'Purchases restored':'No purchases to restore');
+    if(!shopGated()){document.body.classList.remove('billing-gate');close();route();}
+    else{const st=$('#planstatus');if(st)st.textContent=ffStatusLine(currentPlanShop());}
+  }catch(e){if(!gateErr(e))toast((e&&e.message)||'Could not restore');}
 }
 function demoShopExplainer(){
   modal(`<h2>Fleet Files Shop</h2><p>Subscribing needs a real shop. Try Demo stays free.</p>
@@ -379,15 +397,17 @@ function webPlanNote(){
   modal(`<h2>Fleet Files Shop</h2><p id="planstatus">${esc(ffStatusLine(shop))}</p><p class="mini" id="planweb">${esc(FF_WEB_LINE)}</p><button class="btn block" id="x" type="button">Close</button>`);
   $('#x').onclick=close;
 }
-function showPaywall(opt){
+async function showPaywall(opt){
   opt=opt||{};
   if(isDemo())return demoShopExplainer();
-  if(!isNative())return webPlanNote();
+  if(!isNative()){await refreshBillingMe();return webPlanNote();}
+  await refreshBillingMe();
   const locked=!!(opt.locked||shopGated());
   document.body.classList.toggle('billing-gate', locked);
   const label=ffPrimaryLabel(planAmount, planIntroEligible);
   const offer=ffTrialOffer(planAmount, planIntroEligible);
   modal(`<h2 id="paytitle">${esc(planTitle)}</h2>
+   <p class="mini" id="paystatus">Status: ${esc(ffStatusLine(currentPlanShop()))}</p>
    ${locked?`<p id="payneed">${esc(FF_GATE_LINE)}</p>`:''}
    <p class="mini" id="paymonthly">monthly</p>
    ${offer?`<p id="paytrial">${esc(offer)}</p>`:''}
@@ -399,46 +419,53 @@ function showPaywall(opt){
     <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/" target="_blank" rel="noopener">Terms of Use (Apple standard EULA)</a>
     <a href="https://fleet-files.onrender.com/privacy" target="_blank" rel="noopener">Privacy Policy</a>
    </p>
-   ${locked?'':`<button class="btn block" id="notNow" type="button" style="margin-top:8px">Not now</button>`}
-   ${locked?`<div class="row plan-actions"><button class="btn" id="gateAcct" type="button">Account</button><button class="btn" id="gateOut" type="button">Sign out</button></div>`:''}`);
+   <button class="btn block" id="payClose" type="button" style="margin-top:8px">Close</button>
+   ${locked?'':`<button class="btn block" id="notNow" type="button" style="margin-top:8px">Not now</button>`}`);
   const m=$('#modal');
   m.onclick=ev=>{if(ev.target===m&&!locked)close();};
+  $('#payClose').onclick=()=>close();
   $('#sub').onclick=async()=>{
     const P=nativePlugin('FleetBilling');
-    if(!P)return;
+    if(!P)return billingMissing();
     const uuid=ME&&ME.shop&&ME.shop.uuid;if(!uuid)return toast('Sign in again before subscribing');
     try{const res=await P.purchase({productId:planProductId,appAccountToken:uuid});
       if(!res||res.cancelled)return;if(res.pending)return toast('Purchase is pending');
       await submitAndFinish(res);toast('Subscribed');
       if(!shopGated()){document.body.classList.remove('billing-gate');close();route();}
+      else{const st=$('#paystatus');if(st)st.textContent='Status: '+ffStatusLine(currentPlanShop());}
     }catch(e){if(!gateErr(e))toast((e&&e.message)||'Could not subscribe');}
   };
   $('#cancelSub').onclick=()=>manageSubs();
   if($('#notNow'))$('#notNow').onclick=()=>{if(!locked)close();};
-  if($('#gateAcct'))$('#gateAcct').onclick=()=>settings();
-  if($('#gateOut'))$('#gateOut').onclick=async()=>{try{await api('/logout',{method:'POST'});}catch(e){}signOutLocal();};
-  $('#restore').onclick=async()=>{
-    const P=nativePlugin('FleetBilling');
-    if(!P)return;
-    try{const res=await P.restore();const list=(res&&res.transactions)||[];
-      for(const tx of list)await submitAndFinish(tx);
-      toast(list.length?'Purchases restored':'No purchases to restore');
-      if(!shopGated()){document.body.classList.remove('billing-gate');close();route();}
-    }catch(e){if(!gateErr(e))toast((e&&e.message)||'Could not restore');}
-  };
+  $('#restore').onclick=()=>restorePurchases();
   refreshPlanPrice();
+}
+function wireGateActions(){
+  if($('#gateSub'))$('#gateSub').onclick=()=>showPaywall({locked:true});
+  if($('#gateRestore'))$('#gateRestore').onclick=()=>restorePurchases();
+  if($('#gateOut'))$('#gateOut').onclick=async()=>{try{await api('/logout',{method:'POST'});}catch(e){}signOutLocal();};
+  if($('#gateSup'))$('#gateSup').onclick=()=>supportSheet();
+}
+function lockedScreen(){
+  if(isDemo())return;
+  header('Fleet Files', false);
+  const status=esc(ffStatusLine(currentPlanShop()));
+  if(isNative()){
+    document.body.classList.add('billing-gate');
+    const label=esc(ffPrimaryLabel(planAmount, planIntroEligible));
+    app.innerHTML=`<div class="plan-card" id="gatescreen"><div class="plan-kicker">Subscription</div><div class="plan-head">${ic('credit-card',22)}<div><b>Fleet Files Shop</b><div class="mini" id="planstatus">${status}</div></div></div><p id="payneed">${esc(FF_GATE_LINE)}</p><div class="row plan-actions"><button class="btn primary" id="gateSub" type="button">${label}</button><button class="btn" id="gateRestore" type="button">Restore Purchases</button></div><div class="row plan-actions"><button class="btn" id="gateOut" type="button">Sign out</button><button class="btn" id="gateSup" type="button">Support</button></div></div>`;
+    refreshPlanPrice();
+  }else{
+    document.body.classList.remove('billing-gate');
+    app.innerHTML=`<div class="plan-card" id="gatescreen"><div class="plan-kicker">Subscription</div><div class="plan-head">${ic('credit-card',22)}<div><b>Fleet Files Shop</b><div class="mini" id="planstatus">${status}</div></div></div><p class="mini" id="planweb">${esc(FF_WEB_LINE)}</p><div class="row plan-actions"><button class="btn" id="gateOut" type="button">Sign out</button><button class="btn" id="gateSup" type="button">Support</button></div></div>`;
+  }
+  wireGateActions();
+  planBanner();
 }
 function openBillingGate(){
   if(isDemo())return;
+  lockedScreen();
   if(isNative())showPaywall({locked:true});
-  else webLockedPage();
-}
-function webLockedPage(){
-  document.body.classList.remove('billing-gate');
-  const shop=currentPlanShop();
-  header('Fleet Files', false);
-  app.innerHTML=`<div class="plan-card" id="plancard"><div class="plan-kicker">Subscription</div><div class="plan-head">${ic('credit-card',22)}<div><b>Fleet Files Shop</b><div class="mini" id="planstatus">${esc(ffStatusLine(shop))}</div></div></div><p class="mini" id="planweb">${esc(FF_WEB_LINE)}</p></div>`;
-  planBanner();
 }
 function planCardHtml(){
   const native=isNative(), demo=isDemo();
@@ -549,9 +576,8 @@ function route(){
   if(!isDemo()&&!routeMe){routeMe=1;loadMe().then(()=>{meReady=true;gate();planBanner();if(shopGated())route();else maybeTrialEnd();});}
   $('#menu').hidden=false;document.body.classList.remove('login-bg');
   if(shopGated()){
-    planBanner();
-    if(isNative()){header('Fleet Files', false);app.innerHTML=`<div class="empty">${esc(FF_GATE_LINE)}</div>`;showPaywall({locked:true});}
-    else webLockedPage();
+    lockedScreen();
+    if(isNative())showPaywall({locked:true});
     return;
   }
   document.body.classList.remove('billing-gate');
@@ -640,8 +666,7 @@ function modal(html){const m=$('#modal');m.innerHTML=`<div class="sheet">${html}
 function close(){
   $('#modal').hidden=true;$('#modal').innerHTML='';
   if(closingGate)return;
-  if(shopGated()&&isNative()&&!document.body.classList.contains('login-bg')){closingGate=true;showPaywall({locked:true});closingGate=false;return;}
-  document.body.classList.remove('billing-gate');
+  if(!(shopGated()&&!document.body.classList.contains('login-bg')))document.body.classList.remove('billing-gate');
 }
 
 function serviceForm(e){
