@@ -338,8 +338,8 @@ describe('billing and sign-in', { concurrency: 1, timeout: 120000 }, () => {
     assert.match(src, /id="demo"/);
     assert.match(src, /Try the demo/);
     const sw = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
-    assert.match(sw, /fleet-files-v26/);
-    assert.doesNotMatch(sw, /fleet-files-v25/);
+    assert.match(sw, /fleet-files-v27/);
+    assert.doesNotMatch(sw, /fleet-files-v26/);
   });
 });
 
