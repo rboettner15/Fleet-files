@@ -528,7 +528,7 @@ async function api(path,opt={}){
 const WM_MARK='<svg class="wm-mark" width="24" height="18" viewBox="0 0 32 24" aria-hidden="true"><polygon points="9,2 31,2 27,10 5,10" fill="currentColor"/><polygon points="5,14 21,14 17,22 1,22" fill="currentColor"/></svg>';
 const WM='<span class="wm"><span class="wm-y">'+WM_MARK+'</span>FLEET<span class="wm-y">FILES</span></span>';
 function header(title,back){const t=$('#title');if(title==='Fleet Files')t.innerHTML=WM;else t.textContent=title;$('#back').hidden=!back;}
-$('#back').innerHTML=ic('chevron-left',24);$('#menu').classList.add('has-label');$('#menu').innerHTML=ic('circle-user',20)+'<span class="btn-label">Account</span>';$('#menu').setAttribute('aria-label','Account');
+$('#back').innerHTML=ic('chevron-left',24);$('#menu').classList.add('has-label');$('#menu').setAttribute('aria-label','Account');
 $('#back').onclick=()=>history.length>1?history.back():(location.hash='');
 $('#menu').onclick=settings;
 window.addEventListener('hashchange',route);

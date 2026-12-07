@@ -271,7 +271,22 @@ html[data-theme="light"]{--text-3:#5A616B;--ok:#117444;--warn:#A64C06;--control-
 :focus-visible{outline:2px solid var(--focus)!important;outline-offset:2px;box-shadow:none!important}
 input,select,textarea,.chip,.seg,.eqlink,.btn:not(.primary):not(.danger){border-color:var(--control-line)}
 .chip{min-height:44px}
-.chips{padding:4px 2px 10px}
+.chips{padding:4px 2px 10px;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}
+@media (max-width:899px){
+  .chips{mask-image:linear-gradient(to right,#000 calc(100% - 40px),transparent)}
+}
+@supports (animation-timeline:scroll()){
+  @media (max-width:899px){
+    .chips{mask-image:none;animation-name:chips-fade;animation-duration:auto;animation-timing-function:linear;animation-fill-mode:both;animation-timeline:scroll(self inline)}
+  }
+}
+@keyframes chips-fade{
+  0%,90%{mask-image:linear-gradient(to right,#000 calc(100% - 40px),transparent)}
+  100%{mask-image:none}
+}
+@media (min-width:900px){
+  .chips{flex-wrap:wrap;overflow:visible;mask-image:none;animation:none}
+}
 .seg button,.strow .btn{min-height:44px!important}
 .tab{min-width:44px}
 .tcheck{width:44px;height:44px;border-width:2px;border-color:var(--text-2)}
