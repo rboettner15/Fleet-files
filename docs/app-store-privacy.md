@@ -14,12 +14,16 @@ Privacy policy URL (public, no sign-in): https://fleet-files.onrender.com/privac
 1. Privacy Policy URL → Edit → `https://fleet-files.onrender.com/privacy` → Save.
 2. Data Types → Get Started → "Yes, we collect data from this app". Select ONLY:
    - Contact Info → Name
+   - Contact Info → Email Address
+   - Contact Info → Phone Number
    - Identifiers → User ID
    - User Content → Photos or Videos
+   - User Content → Customer Support
    - User Content → Other User Content
    - Purchases → Purchase History
-3. For each of the five: Purpose = App Functionality only; Linked to the user's identity = Yes; Used for tracking = No.
-4. Publish. Expected product page: "Data Linked to You: Contact Info, Identifiers, User Content, Purchases". No "Data Used to Track You".
+3. For each of the eight: Purpose = App Functionality only; Linked to the user's identity = Yes; Used for tracking = No.
+4. Email Address, Phone Number, and Customer Support are optional. They come only from the support form.
+5. Publish. Expected product page: "Data Linked to You: Contact Info, Identifiers, User Content, Purchases". No "Data Used to Track You".
 
 ## iOS wrapper (when it is added)
 - Info.plist: `ITSAppUsesNonExemptEncryption` = NO. It stays NO because StoreKit and JWS verification use Apple's built-in crypto.
