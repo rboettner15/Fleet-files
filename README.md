@@ -169,5 +169,42 @@ One look across every screen. Tokens live in `public/ds.css` (loaded after `styl
 - **Spacing/shape:** 4pt scale (4, 8, 12, 16, 20, 24, 32, 40), 16px page gutter, 12px between cards. Radius 6 (tags) / 10 (inputs, buttons) / 14 (cards) / 20 (sheets) / pill (status, FAB). Dark mode separates with surface steps + 1px borders; light mode adds a soft card shadow.
 - **Motion:** press 120ms scale .98, state changes 180ms, sheets 240ms slide-up, easing `cubic-bezier(.2,0,0,1)`; all reduced under `prefers-reduced-motion`.
 - **Appearance:** Account → Appearance: Auto (follows the phone), Light, Dark. Stored per device (`localStorage.ff_theme`). Header keeps the real road-job photo in both modes; sign-in keeps the real pit photo.
-- **Navigation:** bottom tab bar with four tabs: **Equipment · Parts · To Do · Priority**. Priority is its own red tab with a red exclamation mark. When the priority list is not empty, the open count sits in that tab’s corner, inside the same box. `#/todo`, `#/priority`, and `#/tasks` still open those lists. The account button is people, edit lists, appearance, photo credits, support, Privacy & Data, sign out, and delete account. The dashed “✎ Edit” chips moved to Account → Edit lists. List cards no longer carry ✕; delete from the item's Edit screen or with Select. The machine sub-tab stays **Procedures** (checklists and manuals). Offline shell cache is `fleet-files-v25`.
+- **Navigation:** bottom tab bar with four tabs: **Equipment · Parts · To Do · Priority**. Priority is its own red tab with a red exclamation mark. When the priority list is not empty, the open count sits in that tab’s corner, inside the same box. `#/todo`, `#/priority`, and `#/tasks` still open those lists. The account button is people, edit lists, appearance, photo credits, support, Privacy & Data, sign out, and delete account. The dashed “✎ Edit” chips moved to Account → Edit lists. List cards no longer carry ✕; delete from the item's Edit screen or with Select. The machine sub-tab stays **Procedures** (checklists and manuals). Offline shell cache is `fleet-files-v26`.
 - **App icon:** the home-screen and iOS icon are a real photo of a pale yellow civilian dozer. The amber two-stripe mark is only in the FLEET FILES wordmark. The road-job header and the pit sign-in photo stay.
+
+## Billing (App Store subscriptions)
+
+Payment is Apple In-App Purchase only. There is no Stripe checkout and no card form. The iOS app uses a small StoreKit 2 plugin in the Xcode project (`FleetBillingPlugin`). It passes the shop’s random `uuid` as StoreKit `appAccountToken`, sends each transaction’s signed JWS to the server, and finishes the transaction only after the server accepts it. The website never shows a buy button. After sign-in it can show the shop’s billing status as text.
+
+`BILLING_ENFORCED` defaults to off. While it is off, no shop is locked or limited, whatever its billing status is. Shop 1 and every existing shop keep working as they do now. Set `BILLING_ENFORCED=true` only when you want an expired, revoked, or never-subscribed shop to be blocked from shop data. Sign-in, account delete, and the billing endpoints stay available so a shop can still subscribe.
+
+| Setting | Env var | Default |
+|---|---|---|
+| Product id served to the app | `APPLE_PRODUCT_ID` | `com.fleetfiles.shop.monthly` |
+| Turn on subscription limits | `BILLING_ENFORCED` | off (`false`) |
+| App Store app id, needed to verify Production notifications | `APPLE_APP_ID` | unset. Sandbox verification works without it. |
+| Certificate revocation checks while verifying | `APPLE_ONLINE_CHECKS` | off. Verification uses the public Apple root certificates in `certs/`. |
+
+The server stores billing only on the `shops` row: `uuid`, `billing_status` (`none`, `trial`, `active`, `grace`, `expired`, `revoked`), `product_id`, `original_transaction_id`, `latest_transaction_id`, `expires_at`, `is_trial`, `environment`, `billing_updated_at`. `uuid` is `crypto.randomUUID()` per shop, including shops that already existed. It is not derived from a person’s name or PIN. Price, currency, Apple ID, email, storefront, device info, and the raw signed JWS are not stored and are not written to the log.
+
+`processed_notifications` stores `notification_uuid`, `type`, `received_at`, and a nullable `shop_id`. `shop_id` is only there so deleting a shop, or the shop owner’s account, can delete that shop’s rows. A notice that does not match a shop is stored with a null `shop_id`. Rows older than 90 days are deleted on startup, on each new notice, and once a day.
+
+When a subscription lapses, the shop row keeps those fields and `billing_status` becomes `expired`. Removing a person in People, or a coworker deleting their own account, leaves the shop’s billing in place. The shop owner deleting their account clears the billing fields and that shop’s notification rows. The shop and its equipment stay. `DELETE /api/shop` (shop owner, with PIN) deletes a shop other than shop 1, and deletes that shop’s notification rows with it. Shop 1 cannot be deleted that way.
+
+Endpoints:
+
+- `POST /api/billing/transaction` with `{ signedTransaction }` from a signed-in shop. The server checks Apple’s signature, bundle id `com.fleetfiles.shop`, the configured product id, and that `appAccountToken` is this shop’s `uuid`.
+- `POST /api/apple/notifications` is App Store Server Notifications Version 2. A bad signature returns 400. A verified notice the app does not act on still returns 200.
+
+The iOS subscription screen is Account → Subscription. It shows the plan name Fleet Files Shop, the price StoreKit returns for the product (the local StoreKit file is $49.99 a month), and Subscribe and Cancel side by side. Cancel opens Apple’s manage-subscriptions sheet. The small print is Restore Purchases, Terms of Use (Apple’s standard EULA), and the privacy policy. Try Demo is unchanged and does not require a subscription.
+
+### What to do in App Store Connect
+
+This repo does not create the product or the keys. On a Mac, in Xcode and App Store Connect:
+
+1. Create a subscription group and an auto-renewable product with id `com.fleetfiles.shop.monthly` at $49.99 per month. Add a 30-day free-trial introductory offer. The app reads trial status from the transaction. It does not hardcode 30 days.
+2. Set the Production and Sandbox Server Notification URLs to `https://fleet-files.onrender.com/api/apple/notifications`, Version 2.
+3. Complete the Paid Apps agreement, tax, and banking.
+4. Enable the In-App Purchase capability on the app id `com.fleetfiles.shop`. The shared Xcode scheme points at `ios/App/App/FleetFiles.storekit` for local StoreKit testing.
+5. Supply the App Store Connect API key to the iOS build and TestFlight (Xcode signing / the Transporter or CI credentials you use to upload). That key is not stored in this repo. Set `APPLE_APP_ID` on Render to the numeric App Store app id so Production notifications can be verified. Set `APPLE_PRODUCT_ID` only if the product id is not `com.fleetfiles.shop.monthly`.
+6. Leave `BILLING_ENFORCED` unset until you decide to limit shops that are not in trial, active, or billing grace.
