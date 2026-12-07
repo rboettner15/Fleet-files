@@ -109,6 +109,7 @@ async function main(opts = {}) {
   const findVal = (k, v, shop) => hasCol('lists', 'shop_id')
     ? get('SELECT * FROM lists WHERE kind=? AND shop_id=? AND value=? COLLATE NOCASE', [k, shop, v])
     : get('SELECT * FROM lists WHERE kind=? AND value=? COLLATE NOCASE', [k, v]);
+  const canon = (k, v, shop) => { const raw = String(v || '').trim(); if (!raw) return raw; const row = findVal(k, raw, shop); return row ? row.value : raw; };
   const addVal = (k, v, shop) => { v = String(v || '').trim(); if (!v || findVal(k, v, shop)) return false;
     if (hasCol('lists', 'shop_id')) db.run('INSERT INTO lists(kind,value,pos,shop_id,created_at) VALUES(?,?,?,?,?)', [k, v, (get('SELECT MAX(pos) m FROM lists WHERE kind=? AND shop_id=?', [k, shop]).m ?? -1) + 1, shop, now()]);
     else db.run('INSERT INTO lists(kind,value,pos,created_at) VALUES(?,?,?,?)', [k, v, (get('SELECT MAX(pos) m FROM lists WHERE kind=?', [k]).m ?? -1) + 1, now()]);
@@ -199,7 +200,7 @@ async function main(opts = {}) {
   const shopPub = shop => {
     if (!shop) return null;
     const exempt = billing.shopExempt(shop, exemptShops());
-    return { name: shop.name, code: shop.code, uuid: shop.uuid || null, billing_status: shop.billing_status || 'none', is_trial: !!shop.is_trial, expires_at: shop.expires_at || null, billing_enforced: enforced(), billing_exempt: exempt, subscribe_prompt: billing.shopLocked(shop, enforced(), exemptShops()) };
+    return { id: shop.id, name: shop.name, code: shop.code, uuid: shop.uuid || null, billing_status: shop.billing_status || 'none', is_trial: !!shop.is_trial, expires_at: shop.expires_at || null, billing_enforced: enforced(), billing_exempt: exempt, subscribe_prompt: billing.shopLocked(shop, enforced(), exemptShops()) };
   };
   const admins = shop => get("SELECT COUNT(*) c FROM users WHERE role='admin' AND shop_id=?", [shop]).c;
   const fails = new Map(); // simple brute-force guard: 8 wrong tries per IP+name per 15 min
@@ -289,25 +290,34 @@ async function main(opts = {}) {
     const name = clip(req.body && req.body.name, 80) || null, contact = clip(req.body && req.body.contact, 120) || null;
     const tok = tokenFrom(req), sess = tok && get('SELECT user_id FROM sessions WHERE token_hash=?', [sha(tok)]);
     const who = sess && get('SELECT shop_id FROM users WHERE id=?', [sess.user_id]);
-    const id = run('INSERT INTO support_requests(name,contact,message,shop_id,created_at) VALUES(?,?,?,?,?)', [name, contact, message, who ? who.shop_id : null, now()]);
+    let shopId = who ? who.shop_id : null;
+    if (!who) {
+      const code = String((req.body && req.body.shop) || '').replace(/\s+/g, '');
+      if (code) {
+        const shop = get('SELECT id FROM shops WHERE code=? COLLATE NOCASE', [code]);
+        if (!shop) return res.status(400).json({ error: 'That shop code is not right' });
+        shopId = shop.id;
+      }
+    }
+    const id = run('INSERT INTO support_requests(name,contact,message,shop_id,created_at) VALUES(?,?,?,?,?)', [name, contact, message, shopId, now()]);
     res.status(201).json({ id });
   });
   app.get('/support', (req, res) => {
     const email = supportEmail();
     const mail = `<p>Developer: <a href="mailto:${htmlEsc(email)}">${htmlEsc(email)}</a></p><a class="btn primary block" href="mailto:${htmlEsc(email)}">Email ${htmlEsc(email)}</a>`;
-    res.type('html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Fleet Files Support</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/ds.css"></head><body><main class="login" style="text-align:left;padding-top:48px"><h1>Support</h1><p>Questions about the app, a sign-in, or a machine record. Email the developer, or send a message an admin reads in the app.</p><p>Subscriptions are purchased in the Fleet Files iPhone app.</p>${mail}<form id="f"><label for="name">Your name</label><input id="name" maxlength="80" autocomplete="name"><label for="contact">Email or phone</label><input id="contact" maxlength="120" autocomplete="email"><label for="message">Message</label><textarea id="message" maxlength="2000" required></textarea><button class="btn primary block" type="submit" style="margin-top:12px">Send</button><p class="err" id="e"></p><p class="mini" id="ok" hidden>Sent. The shop admin can read it in Fleet Files → Account → Support.</p></form><p style="margin-top:18px"><a href="/">Back to Fleet Files</a></p></main><script>document.getElementById('f').onsubmit=async function(ev){ev.preventDefault();const e=document.getElementById('e'),ok=document.getElementById('ok');e.textContent='';const message=document.getElementById('message').value.trim();if(message.length<2){e.textContent='Enter a message';return;}const r=await fetch('/api/support',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:document.getElementById('name').value,contact:document.getElementById('contact').value,message})}).catch(()=>null);const j=r?await r.json().catch(()=>({})):{};if(!r||!r.ok){e.textContent=(j&&j.error)||'Could not send. Check your connection.';return;}document.getElementById('f').querySelector('button').disabled=true;ok.hidden=false;};</script></body></html>`);
+    res.type('html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Fleet Files Support</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/ds.css"></head><body><main class="login" style="text-align:left;padding-top:48px"><h1>Support</h1><p>Questions about the app, a sign-in, or a machine record. Email the developer, or send a message. This message goes to the Fleet Files developer. Add a shop code to send it to that shop’s admins instead.</p><p>Subscriptions are purchased in the Fleet Files iPhone app.</p>${mail}<form id="f"><label for="name">Your name</label><input id="name" maxlength="80" autocomplete="name"><label for="contact">Email or phone</label><input id="contact" maxlength="120" autocomplete="email"><label for="shop">Shop code (optional)</label><input id="shop" maxlength="40" autocapitalize="off" autocomplete="off"><label for="message">Message</label><textarea id="message" maxlength="2000" required></textarea><button class="btn primary block" type="submit" style="margin-top:12px">Send</button><p class="err" id="e"></p><p class="mini" id="ok" hidden></p></form><p style="margin-top:18px"><a href="/">Back to Fleet Files</a></p></main><script>document.getElementById('f').onsubmit=async function(ev){ev.preventDefault();const e=document.getElementById('e'),ok=document.getElementById('ok');e.textContent='';const message=document.getElementById('message').value.trim();if(message.length<2){e.textContent='Enter a message';return;}const shop=document.getElementById('shop').value;const r=await fetch('/api/support',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:document.getElementById('name').value,contact:document.getElementById('contact').value,message,shop})}).catch(()=>null);const j=r?await r.json().catch(()=>({})):{};if(!r||!r.ok){e.textContent=(j&&j.error)||'Could not send. Check your connection.';return;}document.getElementById('f').querySelector('button').disabled=true;ok.textContent=shop.trim()?'Sent. That shop’s admins can read it in Fleet Files → Account → Support.':'Sent. This message goes to the Fleet Files developer.';ok.hidden=false;};</script></body></html>`);
   });
 
   const issueSession = (req, res, u) => { const token = newSession(u); const shop = get('SELECT * FROM shops WHERE id=?', [u.shop_id]);
     res.set('Set-Cookie', sessionCookie(req, token)); res.json({ token, user: pub(u), perms: permsFor(u), shop: shopPub(shop) }); };
   const loginShop = (req, res) => {
-    const name = String(req.body.name || '').trim(), pin = String(req.body.pin || '').trim(), shopCode = String(req.body.shop || '').trim();
+    const name = String(req.body.name || '').trim(), pin = String(req.body.pin || '').trim(), shopCode = String(req.body.shop || '').replace(/\s+/g, '');
     const ip = req.ip + '|' + shopCode.toLowerCase() + '|' + name.toLowerCase();
     if (tooMany(ip)) return res.status(429).json({ error: 'Too many wrong tries. Wait 15 minutes.' });
     if (!name || !pin) return res.status(400).json({ error: 'Enter your name and PIN' });
     let shop;
     if (shopCode) {
-      shop = get('SELECT * FROM shops WHERE code=?', [shopCode]);
+      shop = get('SELECT * FROM shops WHERE code=? COLLATE NOCASE', [shopCode]);
       if (!shop) { fail(ip); return res.status(401).json({ error: 'That shop code is not right' }); }
     } else {
       shop = get('SELECT * FROM shops WHERE id=1');
@@ -322,6 +332,18 @@ async function main(opts = {}) {
     fails.delete(ip); issueSession(req, res, u);
   };
   app.post('/api/login', loginShop);
+  // New shops get a short code without look-alike characters. Existing codes stay as they are.
+  const SHOP_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const newShopCode = () => {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const bytes = crypto.randomBytes(8);
+      let raw = '';
+      for (let i = 0; i < 8; i++) raw += SHOP_CODE_ALPHABET[bytes[i] % SHOP_CODE_ALPHABET.length];
+      const code = raw.slice(0, 4) + '-' + raw.slice(4);
+      if (!get('SELECT id FROM shops WHERE code=? COLLATE NOCASE', [code])) return code;
+    }
+    return null;
+  };
   app.post('/api/shops', (req, res) => {
     const shopName = clip(req.body && req.body.shopName, 80), name = clip(req.body && req.body.name, 80), pin = String((req.body && req.body.pin) || '').trim();
     const ip = req.ip + '|new|' + name.toLowerCase();
@@ -329,7 +351,8 @@ async function main(opts = {}) {
     if (!shopName) return res.status(400).json({ error: 'Enter a shop name' });
     if (!name) return res.status(400).json({ error: 'Enter your name' });
     if (!pinOk(pin)) return res.status(400).json({ error: 'PIN must be 4–8 digits' });
-    const code = crypto.randomBytes(9).toString('base64url');
+    const code = newShopCode();
+    if (!code) return res.status(500).json({ error: 'Could not create a shop code' });
     const shopId = run('INSERT INTO shops(name,code,uuid,billing_status,created_at) VALUES(?,?,?,?,?)', [shopName, code, crypto.randomUUID(), 'none', now()]);
     seedShopLists(shopId);
     const salt = crypto.randomBytes(16).toString('hex');
@@ -398,6 +421,12 @@ async function main(opts = {}) {
     const ownerEnv = u.is_owner && u.shop_id === 1 && OWNER_PIN && same(pin, OWNER_PIN);
     const hashed = !!(u.pin_hash && u.pin_salt && same(hashPin(pin, u.pin_salt), u.pin_hash));
     if (!pin || !(ownerEnv || hashed)) return res.status(401).json({ error: 'PIN is not right' });
+    if (u.role === 'admin' && Number(u.shop_id) !== 1 && admins(u.shop_id) <= 1) {
+      const msg = u.is_owner
+        ? 'You’re the only admin. Make someone else an admin first, or delete the shop in Account → Privacy & Data.'
+        : 'You’re the only admin. Make someone else an admin before deleting your account.';
+      return res.status(409).json({ error: msg });
+    }
     // The shop stays, including its equipment. The owner's account delete clears that shop's billing.
     // A coworker's account delete does not. Removing a person in People does not either.
     if (u.is_owner) clearShopBilling(u.shop_id);
@@ -457,6 +486,7 @@ async function main(opts = {}) {
   });
   api.post('/equipment', need('eq_add'), (req, res) => {
     if (!req.body.name) return res.status(400).json({ error: 'Name is required' });
+    req.body.type = canon('type', req.body.type, sid(req)); req.body.status = canon('status', req.body.status, sid(req));
     addVal('type', req.body.type, sid(req)); addVal('status', req.body.status, sid(req));
     const id = run(`INSERT INTO equipment(${F},shop_id,created_at,updated_at) VALUES(${F.map(() => '?')},?,?,?)`, [...vals(req.body), sid(req), now(), now()]);
     res.status(201).json({ id });
@@ -464,6 +494,7 @@ async function main(opts = {}) {
   api.put('/equipment/:id', (req, res) => {
     if (!eqIn(req, req.params.id)) return res.status(404).json({ error: 'Not found' });
     if (!req.body.name) return res.status(400).json({ error: 'Name is required' });
+    req.body.type = canon('type', req.body.type, sid(req)); req.body.status = canon('status', req.body.status, sid(req));
     addVal('type', req.body.type, sid(req)); addVal('status', req.body.status, sid(req));
     run(`UPDATE equipment SET ${F.map(f => f + '=?')},updated_at=? WHERE id=? AND shop_id=?`, [...vals(req.body), now(), +req.params.id, sid(req)]);
     res.json({ ok: true });
@@ -484,6 +515,14 @@ async function main(opts = {}) {
     if (!author || !body) return res.status(400).json({ error: 'Name and note text required' });
     res.status(201).json({ id: run('INSERT INTO notes(equipment_id,author,body,shop_id,created_at) VALUES(?,?,?,?,?)', [+req.params.id, author, body, sid(req), now()]) });
   });
+  api.put('/notes/:id', need('records_add'), (req, res) => {
+    const n = get('SELECT * FROM notes WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]);
+    if (!n) return res.status(404).json({ error: 'Not found' });
+    const body = String((req.body && req.body.body) || '').trim();
+    if (!body) return res.status(400).json({ error: 'Name and note text required' });
+    run('UPDATE notes SET body=? WHERE id=? AND shop_id=?', [body, n.id, sid(req)]);
+    res.json({ ok: true });
+  });
   api.delete('/notes/:id', need('records_delete'), (req, res) => { run('DELETE FROM notes WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]); res.json({ ok: true }); });
 
   api.get('/equipment/:id/service', (req, res) => { if (!eqIn(req, req.params.id)) return res.status(404).json({ error: 'Not found' }); res.json(all('SELECT * FROM service_records WHERE equipment_id=? AND shop_id=? ORDER BY date DESC, id DESC', [+req.params.id, sid(req)])); });
@@ -493,6 +532,15 @@ async function main(opts = {}) {
     if (!b.date || !b.work_done) return res.status(400).json({ error: 'Date and work done required' });
     res.status(201).json({ id: run('INSERT INTO service_records(equipment_id,date,meter,work_done,parts_used,cost,performed_by,shop_id,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
       [+req.params.id, b.date, b.meter || null, b.work_done, b.parts_used || null, b.cost || null, b.performed_by || null, sid(req), now()]) });
+  });
+  api.put('/service/:id', need('records_add'), (req, res) => {
+    const s = get('SELECT * FROM service_records WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]);
+    if (!s) return res.status(404).json({ error: 'Not found' });
+    const b = req.body || {};
+    if (!b.date || !b.work_done) return res.status(400).json({ error: 'Date and work done required' });
+    run('UPDATE service_records SET date=?,meter=?,work_done=?,parts_used=?,cost=?,performed_by=? WHERE id=? AND shop_id=?',
+      [b.date, b.meter || null, b.work_done, b.parts_used || null, b.cost || null, b.performed_by || null, s.id, sid(req)]);
+    res.json({ ok: true });
   });
   api.delete('/service/:id', need('records_delete'), (req, res) => { run('DELETE FROM service_records WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]); res.json({ ok: true }); });
 
@@ -606,12 +654,14 @@ async function main(opts = {}) {
   });
   api.post('/loose', need('parts_add'), (req, res) => {
     if (!req.body.name) return res.status(400).json({ error: 'Part name is required' });
+    req.body.category = canon('category', req.body.category, sid(req)); req.body.stock = canon('stock', req.body.stock, sid(req));
     addVal('category', req.body.category, sid(req)); addVal('stock', req.body.stock, sid(req));
     res.status(201).json({ id: run(`INSERT INTO loose_parts(${LF},shop_id,created_at,updated_at) VALUES(${LF.map(() => '?')},?,?,?)`, [...lvals(req.body), sid(req), now(), now()]) });
   });
   api.put('/loose/:id', (req, res) => {
     if (!get('SELECT id FROM loose_parts WHERE id=? AND shop_id=?', [+req.params.id, sid(req)])) return res.status(404).json({ error: 'Not found' });
     if (!req.body.name) return res.status(400).json({ error: 'Part name is required' });
+    req.body.category = canon('category', req.body.category, sid(req)); req.body.stock = canon('stock', req.body.stock, sid(req));
     addVal('category', req.body.category, sid(req)); addVal('stock', req.body.stock, sid(req));
     run(`UPDATE loose_parts SET ${LF.map(f => f + '=?')},updated_at=? WHERE id=? AND shop_id=?`, [...lvals(req.body), now(), +req.params.id, sid(req)]); res.json({ ok: true });
   });
@@ -656,6 +706,31 @@ async function main(opts = {}) {
   // ---- Procedures: manuals & documents (files on disk in DATA_DIR/docs, random names) ----
   const SAFE_INLINE = /^(application\/pdf|image\/(png|jpeg|gif|webp|heic|heif)|text\/plain)$/;
   const docPath = n => path.join(DOCS_DIR, path.basename(n));
+  const docSecret = Buffer.from(String(opts.docLinkSecret || crypto.randomBytes(32).toString('hex')));
+  const signDocToken = (id, shop, exp) => {
+    const body = Buffer.from(JSON.stringify({ id: Number(id), shop: Number(shop), exp })).toString('base64url');
+    const sig = crypto.createHmac('sha256', docSecret).update(body).digest('base64url');
+    return body + '.' + sig;
+  };
+  const readDocToken = token => {
+    const s = String(token || ''), i = s.lastIndexOf('.');
+    if (i <= 0) return null;
+    const body = s.slice(0, i), sig = s.slice(i + 1);
+    const expect = crypto.createHmac('sha256', docSecret).update(body).digest('base64url');
+    const a = Buffer.from(sig), b = Buffer.from(expect);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    let p; try { p = JSON.parse(Buffer.from(body, 'base64url').toString()); } catch (e) { return null; }
+    if (!p || !Number.isFinite(p.exp) || p.exp < Date.now() || !Number.isFinite(p.id) || !Number.isFinite(p.shop)) return null;
+    return p;
+  };
+  const sendDoc = (res, d) => {
+    if (!d || !fs.existsSync(docPath(d.stored_name))) return false;
+    const inline = SAFE_INLINE.test(d.mime || '');
+    res.set('Content-Type', inline ? d.mime : 'application/octet-stream').set('X-Content-Type-Options', 'nosniff').set('Cache-Control', 'private, no-store')
+      .set('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(d.filename || 'file')}`).set('Content-Length', String(fs.statSync(docPath(d.stored_name)).size));
+    fs.createReadStream(docPath(d.stored_name)).pipe(res);
+    return true;
+  };
   api.get('/equipment/:id/docs', (req, res) => { if (!eqIn(req, req.params.id)) return res.status(404).json({ error: 'Not found' }); res.json(all('SELECT id,equipment_id,title,filename,mime,size,uploaded_by,created_at,updated_at FROM documents WHERE equipment_id=? AND shop_id=? ORDER BY title COLLATE NOCASE', [+req.params.id, sid(req)])); });
   api.post('/equipment/:id/docs', need('records_add'), express.raw({ type: () => true, limit: MAX_DOC }), (req, res) => {
     const title = String(req.query.title || '').trim(), filename = path.basename(String(req.query.filename || 'file')).slice(0, 200);
@@ -669,13 +744,23 @@ async function main(opts = {}) {
     res.status(201).json({ id: run('INSERT INTO documents(equipment_id,title,filename,stored_name,mime,size,uploaded_by,shop_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
       [+req.params.id, title, filename, stored, mime, req.body.length, String(req.query.by || '') || null, sid(req), now(), now()]) });
   });
+  api.get('/docs/:id/link', (req, res) => {
+    const d = get('SELECT id FROM documents WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]);
+    if (!d) return res.status(404).json({ error: 'Not found' });
+    const t = signDocToken(d.id, sid(req), Date.now() + 60 * 1000);
+    res.json({ url: '/api/docs/' + d.id + '/file?t=' + encodeURIComponent(t), expires_in: 60 });
+  });
   api.get('/docs/:id/file', (req, res) => {
     const d = get('SELECT * FROM documents WHERE id=? AND shop_id=?', [+req.params.id, sid(req)]);
-    if (!d || !fs.existsSync(docPath(d.stored_name))) return res.status(404).json({ error: 'Not found' });
-    const inline = SAFE_INLINE.test(d.mime || '');
-    res.set('Content-Type', inline ? d.mime : 'application/octet-stream').set('X-Content-Type-Options', 'nosniff').set('Cache-Control', 'private, no-store')
-      .set('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(d.filename || 'file')}`).set('Content-Length', String(fs.statSync(docPath(d.stored_name)).size));
-    fs.createReadStream(docPath(d.stored_name)).pipe(res);
+    if (!sendDoc(res, d)) return res.status(404).json({ error: 'Not found' });
+  });
+  // Signed links open in SFSafariViewController, which cannot send the session header. No token falls through to the signed-in route above.
+  app.get('/api/docs/:id/file', (req, res, next) => {
+    if (!req.query.t) return next();
+    const p = readDocToken(req.query.t);
+    if (!p || p.id !== +req.params.id) return res.status(401).json({ error: 'This link has expired. Open the document again.' });
+    const d = get('SELECT * FROM documents WHERE id=? AND shop_id=?', [p.id, p.shop]);
+    if (!sendDoc(res, d)) return res.status(404).json({ error: 'Not found' });
   });
   api.put('/docs/:id', (req, res) => {
     const title = String(req.body.title || '').trim(); if (!title) return res.status(400).json({ error: 'Title is required' });
@@ -731,6 +816,10 @@ async function main(opts = {}) {
   });
 
   app.use('/api', api);
+  app.use((req, res) => {
+    if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'Not found' });
+    res.status(404).type('html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Page not found · Fleet Files</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/ds.css"></head><body><main class="login" style="text-align:left;padding-top:48px"><h1>Fleet Files</h1><p>That page isn’t here.</p><p><a href="/">Back to Fleet Files</a></p></main></body></html>`);
+  });
   app.use((err, req, res, next) => {
     if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'File is too big (max 25 MB)' });
     if (err && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) {

@@ -294,8 +294,10 @@ describe('billing and sign-in', { concurrency: 1, timeout: 120000 }, () => {
     assert.equal(ctx.srv.get('SELECT billing_status, original_transaction_id FROM shops WHERE id=?', [made.row.id]).billing_status, 'active');
     assert.ok(ctx.srv.get('SELECT id FROM shops WHERE id=?', [made.row.id]));
 
+    const otherAdmin = await send(ctx.base, '/api/people', auth(made.token, { name: 'Dee', pin: '8642', role: 'admin' }));
+    assert.equal(otherAdmin.status, 201, JSON.stringify(otherAdmin.j));
     const ownerGone = await send(ctx.base, '/api/me/delete', auth(made.token, { pin: '1357' }));
-    assert.equal(ownerGone.status, 200);
+    assert.equal(ownerGone.status, 200, JSON.stringify(ownerGone.j));
     const cleared = ctx.srv.get('SELECT * FROM shops WHERE id=?', [made.row.id]);
     assert.ok(cleared);
     assert.equal(cleared.billing_status, 'none');
@@ -334,12 +336,15 @@ describe('billing and sign-in', { concurrency: 1, timeout: 120000 }, () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
     assert.match(src, /<label for="shop">Shop code<\/label>/);
     assert.doesNotMatch(src, /isNative\(\)\?'<label for="shop">/);
-    assert.match(src, /Leave the shop code blank for the original shop/);
+    assert.match(src, /New shop\? Get the Fleet Files iPhone app/);
+    assert.doesNotMatch(src, /original shop/);
+    assert.match(src, /This device will remember you/);
+    assert.doesNotMatch(src, /This phone will remember you/);
     assert.match(src, /id="demo"/);
     assert.match(src, /Try the demo/);
     const sw = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
-    assert.match(sw, /fleet-files-v30/);
-    assert.doesNotMatch(sw, /fleet-files-v29/);
+    assert.match(sw, /fleet-files-v31/);
+    assert.doesNotMatch(sw, /fleet-files-v30/);
   });
 });
 
